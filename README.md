@@ -1,8 +1,8 @@
 # cotilla
 
-A *cotilla* (Spanish) is the neighbour who knows everyone's business. This one knows yours in Microsoft Teams: who wrote to you and waits for an answer, which alerts fired, and what is still unread. It reads and sends as your own account, keeps your sidebar sections in order, sets channel notifications, and serves all of it to an AI agent over [MCP](https://modelcontextprotocol.io).
+A *cotilla* (Spanish) is the neighbour who knows everyone's business. This one knows yours in Microsoft Teams: who wrote to you and waits for an answer, which alerts fired, and what is still unread. It reads and sends as your own account (images inline, reactions too), keeps your sidebar sections in order, sets channel notifications, and serves all of it to an AI agent over [MCP](https://modelcontextprotocol.io).
 
-Microsoft Graph refuses the token of the Teams desktop client, and many tenants let only that client through device-code login. So cotilla speaks what the Teams client itself speaks: the chat service for conversations, the chat aggregator (CSA) for sections and the teams list, and the notification settings service (NSS) for channels.
+Microsoft Graph refuses the token of the Teams desktop client, and many tenants let only that client through device-code login. So cotilla speaks what the Teams client itself speaks: the chat service for conversations, the chat aggregator (CSA) for sections and the teams list, and the notification settings service (NSS) for channels, and the media store (AMS) for inline images and group pictures.
 
 > [!warning]
 > These are the endpoints of the Teams web client, not a published API, and they can change without notice. Use cotilla on your own account only, and read your organisation's rules first.
@@ -41,6 +41,19 @@ uv run cotilla.py channels --team "Alerts"                              # also t
 uv run cotilla.py show-channel --chat 19:…@thread.tacv2
 ```
 
+### Reactions, images and new chats
+
+```bash
+uv run cotilla.py history --chat "Team" --limit 5                          # each message shows its id (#…) and reactions
+uv run cotilla.py react --chat "Team" --message 1795… --emoji 👍           # dry run; add --yes
+uv run cotilla.py react --chat "Team" --message 1795… --emoji like --remove --yes
+uv run cotilla.py send --chat "Team" --text "The report:" --image page1.png --image page2.png
+uv run cotilla.py open-chat --user <entra object id>                       # the one-on-one id, created when missing
+uv run cotilla.py picture --chat "Team" --file logo.png                    # dry run; you must be the chat's admin
+```
+
+`react` takes `like`, `heart`, `laugh`, `surprised`, `sad` and `angry` (or 👍 ❤️ 😆 😮 😢 😡), and passes through any other key of the Teams client, such as `1f440_eyes`. It shows the message it would react to before `--yes`. `--image` takes PNG or JPEG files and shows them below the text, at most 800 pixels wide. `open-chat` sends nothing: it returns the id for `send`, which cannot post to a one-on-one that has never existed.
+
 ### Broadcast
 
 ```bash
@@ -62,7 +75,7 @@ uv run cotilla.py broadcast --group on-call --file handover.md --subject "On-cal
 uv run --script cotilla.py mcp
 ```
 
-serves fourteen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `read`, `section`, `notify` and `show_channel`. `send` and `broadcast` are dry runs unless `yes` is true, and the server tells the agent to show the preview and wait for approval. For Claude Code:
+serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`. `send`, `broadcast`, `react` and `picture` are dry runs unless `yes` is true, and the server tells the agent to show the preview and wait for approval. For Claude Code:
 
 ```json
 {

@@ -30,6 +30,9 @@ MINIMAL = {
     "alias": [],
     "groups": [],
     "broadcast": ["--group", "on-call", "--text", "hi"],
+    "react": ["--chat", "x", "--message", "1"],
+    "open-chat": ["--user", "x"],
+    "picture": ["--chat", "x", "--file", "a.png"],
 }
 READS = ["whoami", "chats", "waiting", "history", "search", "sections", "channels", "groups"]
 
@@ -40,7 +43,7 @@ def test_every_command_parses(cmd):
     assert args.cmd == cmd
 
 
-@pytest.mark.parametrize("cmd", ["send", "broadcast"])
+@pytest.mark.parametrize("cmd", ["send", "broadcast", "react", "picture"])
 def test_writes_to_people_are_dry_runs_by_default(cmd):
     args = c.build_parser().parse_args([cmd, *MINIMAL[cmd]])
     assert args.yes is False
@@ -80,11 +83,17 @@ def test_mcp_tools():
         "show_channel",
         "groups",
         "broadcast",
+        "react",
+        "open_chat",
+        "picture",
     }
     send = next(t for t in tools if t.name == "send")
     assert send.input_schema["properties"]["yes"]["default"] is False
     broadcast = next(t for t in tools if t.name == "broadcast")
     assert broadcast.input_schema["properties"]["yes"]["default"] is False
+    for name in ("react", "picture"):
+        tool = next(t for t in tools if t.name == name)
+        assert tool.input_schema["properties"]["yes"]["default"] is False
 
 
 def test_mcp_tool_annotations():
@@ -95,3 +104,15 @@ def test_mcp_tool_annotations():
     assert tools["groups"].annotations.read_only_hint is True
     assert tools["broadcast"].annotations.open_world_hint is True
     assert tools["show_channel"].annotations.read_only_hint is False
+    assert tools["react"].annotations.open_world_hint is True
+    assert tools["picture"].annotations.open_world_hint is True
+
+
+def test_react_defaults_to_like():
+    args = c.build_parser().parse_args(["react", "--chat", "x", "--message", "1"])
+    assert args.emoji == "like" and args.remove is False
+
+
+def test_send_takes_several_images():
+    args = c.build_parser().parse_args(["send", "--chat", "x", "--text", "t", "--image", "a.png", "--image", "b.jpg"])
+    assert args.image == ["a.png", "b.jpg"]

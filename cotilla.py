@@ -16,6 +16,7 @@ client itself speaks:
     -> skype token + regional chat service                     ->  chatsvc conversations
     -> chatsvcagg (CSA) for sidebar sections and the teams list
     -> NSS for channel notification settings
+    -> AMS (asyncgw) for inline images and group pictures
 
 These are the endpoints of the Teams web client, not a published API: they can
 change without notice. Use cotilla on your own account only.
@@ -28,7 +29,8 @@ Configuration is environment only; nothing personal lives in this file:
     COTILLA_TENANT   tenant id or domain to sign in to (default "organizations")
 
 Keep COTILLA_TOKEN out of any public repository: it is a refresh token for the
-whole account. Sends are dry runs unless --yes (CLI) or yes=true (MCP) is given.
+whole account. Sends, reactions and group pictures are dry runs unless --yes
+(CLI) or yes=true (MCP) is given.
 """
 
 import argparse
@@ -44,7 +46,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import markdown
 import msal
@@ -73,6 +75,22 @@ NOTIFY = {
     "mentions": {"allNewPosts": "Off", "includeReplies": False, "channelMentions": "BannerAndFeed"},
     "off": {"allNewPosts": "Off", "includeReplies": False, "channelMentions": "Off"},
 }
+
+# AMS, the store behind inline images and group pictures. It parses a platform id out of the
+# User-Agent: a Teams desktop one with the trailing "/49" works; python-requests' default gets 400.
+AMS = "https://as-prod.asyncgw.teams.microsoft.com/v1/objects"
+AMS_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0 Teams/25060.205.3499.6849/49"
+)
+IMAGE_WIDTH = 800  # inline images are shown at most this wide
+
+# The reaction keys of the Teams client, by the emoji people type for them. Any other key the
+# client knows (lowercase letters, digits and "_", such as "1f440_eyes") is passed through.
+REACTIONS = {"👍": "like", "❤": "heart", "😆": "laugh", "😂": "laugh", "😮": "surprised", "😢": "sad", "😡": "angry"}
+VS16 = chr(0xFE0F)  # the variation selector in "❤️"; dropped so both hearts match
+REACTION_KEY = re.compile(r"[a-z0-9_]+")
+OID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class CotillaError(Exception):
@@ -196,7 +214,7 @@ class Teams:
 
     # chat service
 
-    def call(self, method: str, path: str, **kw: Any) -> dict:
+    def request(self, method: str, path: str, **kw: Any) -> requests.Response:
         url = path if path.startswith("https://") else self.sk["chat"] + path
         r = self.s.request(method, url, timeout=60, **kw)
         if r.status_code == 401:
@@ -204,6 +222,10 @@ class Teams:
             raise CotillaError("chatsvc -> HTTP 401: skype token rejected; cache dropped, try again")
         if r.status_code >= 400:
             raise CotillaError(f"chatsvc {method} {url} -> HTTP {r.status_code} {r.text[:300]}")
+        return r
+
+    def call(self, method: str, path: str, **kw: Any) -> dict:
+        r = self.request(method, path, **kw)
         try:
             return r.json() if r.content else {}
         except ValueError:
@@ -264,6 +286,56 @@ class Teams:
             json={name: value},
             headers=headers or {},
         )
+
+    def react(self, conv: str, message: str, key: str, remove: bool = False) -> None:
+        """Add or take back the user's reaction: the message property `emotions`."""
+        path = f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}/properties"
+        body = {"emotions": {"key": key} if remove else {"key": key, "value": int(time.time() * 1000)}}
+        self.call("DELETE" if remove else "PUT", path, params={"name": "emotions"}, json=body)
+
+    def create_chat(self, other: str) -> str:
+        """The one-on-one thread with `other` (an MRI), created when it does not exist yet."""
+        body = {
+            "members": [{"id": self.sk["me"], "role": "Admin"}, {"id": other, "role": "Admin"}],
+            "properties": {
+                "threadType": "chat",
+                "chatFilesIndexId": "2",
+                "fixedRoster": "true",
+                "uniquerosterthread": "true",
+            },
+        }
+        r = self.request("POST", "/v1/threads", json=body)
+        location = r.headers.get("Location") or ""
+        if "/threads/" not in location:
+            raise CotillaError(f"chatsvc created a thread but named none (Location: {location!r})")
+        return unquote(location.rsplit("/threads/", 1)[1].split("?")[0])
+
+    def set_picture(self, conv: str, url: str) -> None:
+        self.call(
+            "PUT",
+            f"/v1/threads/{quote(conv, safe='')}/properties",
+            params={"name": "picture"},
+            json={"picture": f"URL@{url}"},
+        )
+
+    # AMS: inline images and group pictures
+
+    def ams_upload(self, conv: str, data: bytes, ctype: str, kind: str, content: str, view: str) -> str:
+        """Upload `data` readable by `conv`'s members; the URL of `view` once AMS has made it."""
+        h = {"Authorization": f"skype_token {self.sk['token']}", "User-Agent": AMS_UA}
+        r = requests.post(AMS + "/", headers=h, json={"type": kind, "permissions": {conv: ["read"]}}, timeout=60)
+        if r.status_code >= 300:
+            raise CotillaError(f"ams create {kind} -> HTTP {r.status_code} {r.text[:300]}")
+        oid = r.json()["id"]
+        r = requests.put(f"{AMS}/{oid}/content/{content}", headers={**h, "Content-Type": ctype}, data=data, timeout=120)
+        if r.status_code >= 300:
+            raise CotillaError(f"ams upload {oid} -> HTTP {r.status_code} {r.text[:300]}")
+        for _ in range(30):
+            st = requests.get(f"{AMS}/{oid}/views/{view}/status", headers=h, timeout=30)
+            if st.ok and st.json().get("view_state") == "ready":
+                return f"{AMS}/{oid}/views/{view}"
+            time.sleep(1)
+        raise CotillaError(f"ams {oid}: view {view} not ready after 30 s")
 
     # CSA: sidebar sections and the teams list
 
@@ -390,9 +462,11 @@ def simplify_msg(m: dict, me: str | None) -> dict:
         files = []
     text = text_of(m.get("content"), m.get("messagetype"))
     card = card_texts(m.get("content"))
+    reactions = reactions_of(props.get("emotions"), me)
     return {
         "id": m.get("id"),
         "from": m.get("imdisplayname") or (m.get("from") or "").rsplit("/", 1)[-1],
+        "fromId": (m.get("from") or "").rsplit("/", 1)[-1],
         "mine": is_mine(m, me),
         "created": m.get("originalarrivaltime") or m.get("composetime"),
         "type": m.get("messagetype"),
@@ -402,7 +476,68 @@ def simplify_msg(m: dict, me: str | None) -> dict:
         "files": files,
         "deleted": bool(props.get("deletetime")),
         "edited": bool(props.get("edittime")),
+        "reactions": reactions,
     }
+
+
+def reactions_of(emotions: Any, me: str | None) -> list[dict]:
+    """[{key, count, mine}] from a message's `emotions` (a list, or that list as a JSON string)."""
+    if isinstance(emotions, str):
+        try:
+            emotions = json.loads(emotions)
+        except ValueError:
+            return []
+    out = []
+    for e in emotions if isinstance(emotions, list) else []:
+        users = [u.get("mri") or "" for u in e.get("users") or [] if isinstance(u, dict)]
+        if users:
+            out.append({"key": e.get("key"), "count": len(users), "mine": bool(me) and me in users})
+    return out
+
+
+def reaction_key(emoji: str) -> str:
+    """The Teams reaction key for an emoji (👍) or a key (like)."""
+    e = emoji.strip().replace(VS16, "")
+    key = REACTIONS.get(e, e.lower())
+    if not REACTION_KEY.fullmatch(key):
+        raise CotillaError(
+            f"unknown reaction {emoji!r}; use a key such as {', '.join(sorted(set(REACTIONS.values())))}"
+        )
+    return key
+
+
+def mri_of(user: str) -> str:
+    """`8:orgid:<oid>` from an object id or an MRI."""
+    oid = user.strip().lower().removeprefix("8:orgid:")
+    if not OID.fullmatch(oid):
+        raise CotillaError(f"{user!r} is not an Entra object id or an 8:orgid: MRI")
+    return f"8:orgid:{oid}"
+
+
+def image_info(data: bytes) -> tuple[str, int, int]:
+    """(content type, width, height) of a PNG or JPEG."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return "image/png", int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
+    if data[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(data):
+            if data[i] != 0xFF:
+                break
+            marker, size = data[i + 1], int.from_bytes(data[i + 2 : i + 4])
+            if marker in (0xC0, 0xC1, 0xC2):  # start of frame: height, then width
+                return "image/jpeg", int.from_bytes(data[i + 7 : i + 9]), int.from_bytes(data[i + 5 : i + 7])
+            i += 2 + size
+    raise CotillaError("only PNG and JPEG images are supported")
+
+
+def img_tag(url: str, width: int, height: int, alt: str = "") -> str:
+    """An inline AMS image, scaled down to IMAGE_WIDTH."""
+    if width > IMAGE_WIDTH:
+        width, height = IMAGE_WIDTH, max(1, round(height * IMAGE_WIDTH / width))
+    return (
+        f'<p><img src="{html.escape(url)}" itemtype="http://schema.skype.com/AMSImage" itemscope="" '
+        f'width="{width}" height="{height}" alt="{html.escape(alt)}"></p>'
+    )
 
 
 def chatty(m: dict) -> bool:
@@ -566,14 +701,78 @@ def op_sections(name: str | None = None, with_chats: bool = False) -> list[dict]
     return out
 
 
-def op_send(chat: str, text: str, yes: bool = False, raw_html: bool = False, thread: str | None = None) -> dict:
+def op_send(
+    chat: str,
+    text: str,
+    yes: bool = False,
+    raw_html: bool = False,
+    thread: str | None = None,
+    images: list[str] | None = None,
+) -> dict:
+    """Send text, and PNG or JPEG files shown inline below it (uploaded only when yes)."""
     t = Teams()
-    target = thread_id(resolve(t, chat), thread)
+    cid = resolve(t, chat)
+    target = thread_id(cid, thread)
     content = body_html(text, raw_html)
+    pics: list[tuple[str, bytes, str, int, int]] = []
+    for p in images or []:
+        data = Path(p).expanduser().read_bytes()
+        pics.append((p, data, *image_info(data)))
+    shown = [{"path": p, "type": ct, "width": w, "height": h} for p, _, ct, w, h in pics]
     if not yes:
-        return {"dryRun": True, "to": target, "html": content}
+        return {"dryRun": True, "to": target, "html": content, "images": shown}
+    for p, data, ct, w, h in pics:
+        url = t.ams_upload(cid, data, ct, "pish/image", "imgpsh", "imgo")
+        content += img_tag(url, w, h, Path(p).stem)
     t.send(target, content)
-    return {"dryRun": False, "to": target}
+    return {"dryRun": False, "to": target, "images": shown}
+
+
+def find_message(t: Teams, conv: str, message: str, depth: int = 500) -> dict:
+    for m in t.messages(conv, depth, None):
+        if m.get("id") == message:
+            return simplify_msg(m, t.sk.get("me"))
+    raise CotillaError(f"no message {message} among the last {depth} of {conv}")
+
+
+def op_react(chat: str, message: str, emoji: str = "like", remove: bool = False, yes: bool = False) -> dict:
+    """React to one message as the user (or take the reaction back). A dry run unless yes."""
+    t = Teams()
+    cid = resolve(t, chat)
+    key = reaction_key(emoji)
+    m = find_message(t, cid, message)
+    out = {
+        "chat": cid,
+        "message": message,
+        "from": m["from"],
+        "text": (m["text"] or "")[:300],
+        "reaction": key,
+        "remove": remove,
+    }
+    if not yes:
+        return {"dryRun": True, **out}
+    t.react(cid, message, key, remove)
+    return {"dryRun": False, **out}
+
+
+def op_open_chat(user: str) -> str:
+    """The one-on-one chat with a person (object id or MRI), created when missing; sends nothing."""
+    t = Teams()
+    return t.create_chat(mri_of(user))
+
+
+def op_picture(chat: str, file: str, yes: bool = False) -> dict:
+    """Set a group chat's picture (the user must be its admin). Everyone sees it: a dry run unless yes."""
+    t = Teams()
+    cid = resolve(t, chat)
+    data = Path(file).expanduser().read_bytes()
+    ctype, w, h = image_info(data)
+    out = {"chat": cid, "file": file, "type": ctype, "width": w, "height": h}
+    if not yes:
+        return {"dryRun": True, **out}
+    url = t.ams_upload(cid, data, ctype, "avatar/group", "avatar", "avatar_fullsize")
+    t.set_picture(cid, url)
+    return {"dryRun": False, **out, "url": url}
 
 
 def op_groups() -> dict[str, list[str]]:
@@ -723,8 +922,11 @@ def op_alias(set_: tuple[str, str] | None = None, unset: str | None = None) -> d
 INSTRUCTIONS = """\
 These tools act on the user's own Microsoft Teams account: what they send appears as the user.
 
-- `send` is a DRY RUN unless `yes` is true. Show the user the recipient and the exact text
-  from the preview, and call again with `yes: true` only after they agree.
+- `send`, `broadcast`, `react` and `picture` are DRY RUNS unless `yes` is true. Show the user
+  the recipient and the exact text (or the message and the reaction) from the preview, and call
+  again with `yes: true` only after they agree.
+- `react` takes a message id from `history`; `history` lists each message's reactions.
+- `open_chat` makes the one-on-one chat with a person (object id or MRI) that `send` then uses.
 - `chat` takes a conversation id, an alias or a part of a title. If a title matches several
   chats the call fails with the candidates: ask which one; never guess a recipient.
 - Start with `waiting` (who wrote last and may wait for an answer), `chats` with `unread`, or
@@ -778,9 +980,29 @@ def build_server() -> Any:
         return op_channels(team)
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
-    def send(chat: str, text: str, yes: bool = False, thread: str | None = None) -> dict:
-        """Send markdown as the user. A dry run unless yes is true: show the preview and get approval first."""
-        return op_send(chat, text, yes, thread=thread)
+    def send(
+        chat: str, text: str, yes: bool = False, thread: str | None = None, images: list[str] | None = None
+    ) -> dict:
+        """Send markdown as the user. A dry run unless yes is true: show the preview and get approval first.
+        images: local PNG or JPEG files, shown inline below the text."""
+        return op_send(chat, text, yes, thread=thread, images=images)
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
+    def react(chat: str, message: str, emoji: str = "like", remove: bool = False, yes: bool = False) -> dict:
+        """React to a message (id from history) as the user, or take the reaction back with remove.
+        emoji: like, heart, laugh, surprised, sad, angry (or 👍 ❤️ 😆 😮 😢 😡). A dry run unless yes is true."""
+        return op_react(chat, message, emoji, remove, yes)
+
+    @server.tool(annotations=rw)
+    def open_chat(user: str) -> str:
+        """The one-on-one chat id with a person (Entra object id or 8:orgid: MRI), created when missing.
+        Sends nothing."""
+        return op_open_chat(user)
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
+    def picture(chat: str, file: str, yes: bool = False) -> dict:
+        """Set a group chat's picture from a PNG or JPEG; the user must be its admin. A dry run unless yes."""
+        return op_picture(chat, file, yes)
 
     @server.tool(annotations=ro)
     def groups() -> dict[str, list[str]]:
@@ -844,6 +1066,8 @@ def print_messages(o: dict) -> None:
             print(f"  {line}")
         if m["files"]:
             print(f"  📎 {', '.join(filter(None, m['files']))}")
+        if m["reactions"]:
+            print("  " + "  ".join(f"{r['key']} {r['count']}{' (you)' if r['mine'] else ''}" for r in m["reactions"]))
         print()
 
 
@@ -902,12 +1126,24 @@ def run(args: argparse.Namespace) -> None:  # noqa: C901 - one dispatch table, k
         if r["dryRun"]:
             print(f"\nDRY RUN — {r['group']}, subject {r['subject']!r}:\n{r['html']}\n\nre-run with --yes to send")
     elif c == "send":
-        r = op_send(args.chat, args.text, args.yes, args.html, args.thread)
+        r = op_send(args.chat, args.text, args.yes, args.html, args.thread, args.image)
+        pics = "".join(f"\n  🖼 {x['path']} ({x['width']}×{x['height']})" for x in r["images"])
         print(
-            f"DRY RUN — would post to {r['to']}:\n{r['html']}\n\nre-run with --yes to send"
+            f"DRY RUN — would post to {r['to']}:\n{r['html']}{pics}\n\nre-run with --yes to send"
             if r["dryRun"]
-            else f"sent to {r['to']}"
+            else f"sent to {r['to']}{pics}"
         )
+    elif c == "react":
+        r = op_react(args.chat, args.message, args.emoji, args.remove, args.yes)
+        verb = "take back" if r["remove"] else "add"
+        line = f"{verb} {r['reaction']} on #{r['message']} by {r['from']} in {r['chat']}:\n  {r['text']}"
+        print(f"DRY RUN — would {line}\n\nre-run with --yes" if r["dryRun"] else f"done: {line}")
+    elif c == "open-chat":
+        print(op_open_chat(args.user))
+    elif c == "picture":
+        r = op_picture(args.chat, args.file, args.yes)
+        line = f"{r['chat']} picture <- {r['file']} ({r['width']}×{r['height']})"
+        print(f"DRY RUN — would set {line}\n\nre-run with --yes" if r["dryRun"] else f"set {line}")
     elif c == "read":
         print_lines([f"marked read {i}" for i in op_read(args.chat)])
     elif c == "section":
@@ -964,6 +1200,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--thread", help="channel post id to reply under")
     s.add_argument("--text", required=True)
     s.add_argument("--html", action="store_true", help="--text is HTML")
+    s.add_argument("--image", action="append", default=[], help="a PNG or JPEG shown inline, repeatable")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("react", help="react to a message, or take it back (dry run without --yes)")
+    s.add_argument("--chat", required=True)
+    s.add_argument("--message", required=True, help="message id, as history prints it after #")
+    s.add_argument("--emoji", default="like", help="like, heart, laugh, surprised, sad, angry, or the emoji")
+    s.add_argument("--remove", action="store_true", help="take the reaction back")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("open-chat", help="the one-on-one chat with a person, created when missing")
+    s.add_argument("--user", required=True, help="Entra object id or 8:orgid: MRI")
+    s = sub.add_parser("picture", help="set a group chat's picture (dry run without --yes)")
+    s.add_argument("--chat", required=True)
+    s.add_argument("--file", required=True, help="PNG or JPEG")
     s.add_argument("--yes", action="store_true")
     reads("groups", "the broadcast groups and their chats")
     s = sub.add_parser("broadcast", help="send one message to every chat of a group (dry run without --yes)")
