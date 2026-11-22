@@ -1,0 +1,41 @@
+[project]
+name = "cotilla"
+version = "0.1.0"
+description = "Your Microsoft Teams, read and kept in order from a terminal or an AI agent (CLI + MCP server)"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Parham Alvani", email = "parham.alvani@gmail.com" }]
+dependencies = [
+    "msal>=1.39",
+    "requests[socks]>=2.32",
+    "markdown>=3.7",
+    "mcp>=2.3,<3",
+]
+
+[project.urls]
+Repository = "https://github.com/1995parham/cotilla"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+    "ruff>=0.17",
+    "ty>=0.0.107",
+    "types-requests",
+    "types-markdown",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4"]
+
+[tool.ty.environment]
+python-version = "3.14"

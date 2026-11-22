@@ -1,0 +1,20 @@
+# --- credentials: never commit these; keep them in a private store ---
+token.json
+*.token.json
+# not a credential, but it maps names to the real people you talk to
+aliases.json
+skype.json
+
+# --- python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.uv/
+uv.lock
+
+# --- tooling caches ---
+.ruff_cache/
+.ty_cache/
+.mypy_cache/
+.pytest_cache/

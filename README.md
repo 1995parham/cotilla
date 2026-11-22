@@ -1,0 +1,88 @@
+# cotilla
+
+A *cotilla* (Spanish) is the neighbour who knows everyone's business. This one knows yours in Microsoft Teams: who wrote to you and waits for an answer, which alerts fired, and what is still unread. It reads and sends as your own account, keeps your sidebar sections in order, sets channel notifications, and serves all of it to an AI agent over [MCP](https://modelcontextprotocol.io).
+
+Microsoft Graph refuses the token of the Teams desktop client, and many tenants let only that client through device-code login. So cotilla speaks what the Teams client itself speaks: the chat service for conversations, the chat aggregator (CSA) for sections and the teams list, and the notification settings service (NSS) for channels.
+
+> [!warning]
+> These are the endpoints of the Teams web client, not a published API, and they can change without notice. Use cotilla on your own account only, and read your organisation's rules first.
+
+## Running
+
+`cotilla.py` declares its dependencies inline (PEP 723), so [uv](https://docs.astral.sh/uv/) runs it with no venv to manage:
+
+```bash
+uv run cotilla.py login                                     # device code; sign in at microsoft.com/devicelogin
+uv run cotilla.py waiting --days 3 --ignore Remind          # who wrote last and may wait for you
+uv run cotilla.py chats --unread
+uv run cotilla.py history --chat "Platform Alerts" --since 2026-11-01
+uv run cotilla.py search --query "invoice" --days 30
+uv run cotilla.py send --chat "Team" --text "**hello**"     # dry run; add --yes to send
+uv run cotilla.py alias --set lead 19:…@unq.gbl.spaces      # name a chat once
+```
+
+### Finding the right chat
+
+`--chat` takes a conversation id, an alias, or a part of a title. A title that matches several chats stops with the candidates rather than guess. A one-on-one where you wrote last has no title, so name it once with `alias`.
+
+### Reading
+
+`waiting` lists the one-on-ones and group chats where someone else wrote last: the "did I forget to answer?" view. `history` and `search` take a date window, and every read command takes `--json`.
+
+Alerts that Power Automate (Workflows) posts arrive as Adaptive Cards, which the chat service shows only as "Card - access it on …". cotilla decodes the card and returns its text, so an alert channel reads like any other.
+
+### Keeping Teams in order
+
+```bash
+uv run cotilla.py section --name "Alerts 🚨" --chat "alerts-prod" --chat "Incidents"
+uv run cotilla.py section --order "Favorites ⭐" "Team" "Alerts 🚨"
+uv run cotilla.py notify --chat "alerts-prod" --level mentions   # all | mentions | off
+uv run cotilla.py channels --team "Alerts"                              # also the channels the team list hides
+uv run cotilla.py show-channel --chat 19:…@thread.tacv2
+```
+
+`section` creates the section when it is missing and moves each chat out of its old section, because a chat can be in one section only. `notify` sets a channel to every post, mentions only, or off; for a chat, `off` mutes it. These change only your own settings.
+
+### MCP
+
+```bash
+uv run --script cotilla.py mcp
+```
+
+serves twelve tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `send`, `read`, `section`, `notify` and `show_channel`. `send` is a dry run unless `yes` is true, and the server tells the agent to show the preview and wait for approval. For Claude Code:
+
+```json
+{
+  "mcpServers": {
+    "cotilla": {
+      "command": "uv",
+      "args": ["run", "-q", "--script", "/path/to/cotilla.py", "mcp"],
+      "env": { "COTILLA_TOKEN": "/private/store/teams.token.json", "COTILLA_TENANT": "<your tenant id>" }
+    }
+  }
+}
+```
+
+## Credentials — never in this repo
+
+This repository holds **code only**. Configuration comes from the environment:
+
+| Variable | What | Default |
+| --- | --- | --- |
+| `COTILLA_TOKEN` | the MSAL token cache: a refresh token for the whole account | `~/.config/cotilla/token.json` |
+| `COTILLA_ALIASES` | short names for conversations | `~/.config/cotilla/aliases.json` |
+| `COTILLA_TENANT` | the tenant to sign in to | `organizations` |
+
+The short-lived skype token is kept in `~/.local/state/cotilla/`. `.gitignore` blocks `token.json`, `*.token.json`, `aliases.json` and `skype.json`, so none of them can be committed by accident. Keep the token cache in a private store.
+
+## Development
+
+```bash
+uv sync
+uv run ruff check .
+uv run ruff format --check .
+uv run ty check .
+uv run pytest
+```
+
+`ruff` lints and formats, `ty` type-checks, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering) and the wiring of the CLI and the MCP tools, with no Teams account. All four run in CI on every push and pull request. The project targets Python 3.14.
