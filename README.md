@@ -41,6 +41,19 @@ uv run cotilla.py channels --team "Alerts"                              # also t
 uv run cotilla.py show-channel --chat 19:…@thread.tacv2
 ```
 
+### Broadcast
+
+```bash
+uv run cotilla.py groups                                                     # the groups and their chats
+uv run cotilla.py broadcast --group on-call --file handover.md --subject "On-call handover"
+```
+
+`broadcast` sends one message to every chat and channel of a group: an announcement to several teams, or the weekly on-call handover. In a channel it opens a new post, with `--subject` as its title. It is a dry run until `--yes`, and it reports each target on its own, so one channel that refuses the post does not stop the others. The groups live in a private JSON file (`COTILLA_GROUPS`), each a list of chats given as ids, aliases or titles:
+
+```json
+{ "on-call": ["standup-handover"], "announcement": ["engineering", "19:…@thread.v2"] }
+```
+
 `section` creates the section when it is missing and moves each chat out of its old section, because a chat can be in one section only. `notify` sets a channel to every post, mentions only, or off; for a chat, `off` mutes it. These change only your own settings.
 
 ### MCP
@@ -49,7 +62,7 @@ uv run cotilla.py show-channel --chat 19:…@thread.tacv2
 uv run --script cotilla.py mcp
 ```
 
-serves twelve tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `send`, `read`, `section`, `notify` and `show_channel`. `send` is a dry run unless `yes` is true, and the server tells the agent to show the preview and wait for approval. For Claude Code:
+serves fourteen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `read`, `section`, `notify` and `show_channel`. `send` and `broadcast` are dry runs unless `yes` is true, and the server tells the agent to show the preview and wait for approval. For Claude Code:
 
 ```json
 {
@@ -71,9 +84,10 @@ This repository holds **code only**. Configuration comes from the environment:
 | --- | --- | --- |
 | `COTILLA_TOKEN` | the MSAL token cache: a refresh token for the whole account | `~/.config/cotilla/token.json` |
 | `COTILLA_ALIASES` | short names for conversations | `~/.config/cotilla/aliases.json` |
+| `COTILLA_GROUPS` | named lists of chats for `broadcast` | `~/.config/cotilla/groups.json` |
 | `COTILLA_TENANT` | the tenant to sign in to | `organizations` |
 
-The short-lived skype token is kept in `~/.local/state/cotilla/`. `.gitignore` blocks `token.json`, `*.token.json`, `aliases.json` and `skype.json`, so none of them can be committed by accident. Keep the token cache in a private store.
+The short-lived skype token is kept in `~/.local/state/cotilla/`. `.gitignore` blocks `token.json`, `*.token.json`, `aliases.json`, `groups.json` and `skype.json`, so none of them can be committed by accident. Keep the token cache in a private store.
 
 ## Development
 
@@ -85,4 +99,4 @@ uv run ty check .
 uv run pytest
 ```
 
-`ruff` lints and formats, `ty` type-checks, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering) and the wiring of the CLI and the MCP tools, with no Teams account. All four run in CI on every push and pull request. The project targets Python 3.14.
+`ruff` lints and formats, `ty` type-checks, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering), broadcast with a fake session, and the wiring of the CLI and the MCP tools, with no Teams account. All four run in CI on every push and pull request. The project targets Python 3.14.

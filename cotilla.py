@@ -24,6 +24,7 @@ Configuration is environment only; nothing personal lives in this file:
 
     COTILLA_TOKEN    MSAL token cache: the login (default ~/.config/cotilla/token.json)
     COTILLA_ALIASES  JSON map of short names to conversation ids (default ~/.config/cotilla/aliases.json)
+    COTILLA_GROUPS   JSON map of group names to lists of chats, for broadcast (default ~/.config/cotilla/groups.json)
     COTILLA_TENANT   tenant id or domain to sign in to (default "organizations")
 
 Keep COTILLA_TOKEN out of any public repository: it is a refresh token for the
@@ -62,6 +63,7 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "cot
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "cotilla"
 TOKEN = Path(os.environ.get("COTILLA_TOKEN", CONFIG / "token.json")).expanduser()
 ALIASES = Path(os.environ.get("COTILLA_ALIASES", CONFIG / "aliases.json")).expanduser()
+GROUPS = Path(os.environ.get("COTILLA_GROUPS", CONFIG / "groups.json")).expanduser()
 TENANT = os.environ.get("COTILLA_TENANT", "organizations")
 SKYPE = STATE / "skype.json"
 
@@ -239,14 +241,16 @@ class Teams:
             params = None
         return list(reversed(out[:limit]))  # oldest first
 
-    def send(self, conv: str, content: str) -> dict:
+    def send(self, conv: str, content: str, subject: str | None = None) -> dict:
+        """Post to a chat, a channel (a new post) or a channel thread (`<channel>;messageid=<post>`)."""
+        props = {"importance": "", **({"subject": subject} if subject else {})}
         body = {
             "content": content,
             "messagetype": "RichText/Html",
             "contenttype": "text",
             "clientmessageid": str(random.randrange(10**18, 10**19)),
             "imdisplayname": self.sk.get("name") or "",
-            "properties": {"importance": ""},
+            "properties": props,
         }
         return self.call("POST", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages", json=body)
 
@@ -466,6 +470,17 @@ def load_aliases() -> dict:
     return json.loads(ALIASES.read_text()) if ALIASES.exists() else {}
 
 
+def load_groups(path: Path | None = None) -> dict[str, list[str]]:
+    """{group: [chat reference, ...]}; a reference is an id, an alias or a title, as for --chat."""
+    path = path or GROUPS
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict) or not all(isinstance(v, list) for v in data.values()):
+        raise CotillaError(f"{path}: expected an object of group name -> list of chats")
+    return data
+
+
 # ---------------------------------------------------------------- operations (shared by CLI and MCP)
 
 
@@ -559,6 +574,36 @@ def op_send(chat: str, text: str, yes: bool = False, raw_html: bool = False, thr
         return {"dryRun": True, "to": target, "html": content}
     t.send(target, content)
     return {"dryRun": False, "to": target}
+
+
+def op_groups() -> dict[str, list[str]]:
+    return load_groups()
+
+
+def op_broadcast(group: str, text: str, yes: bool = False, subject: str | None = None, raw_html: bool = False) -> dict:
+    """Send one message to every chat and channel of a group. One failure does not stop the others."""
+    groups = load_groups()
+    if group not in groups:
+        raise CotillaError(f"no group {group!r}; groups: {', '.join(sorted(groups)) or 'none'} ({GROUPS})")
+    t = Teams()
+    content = body_html(text, raw_html)
+    targets: list[dict[str, Any]] = []
+    for ref in groups[group]:
+        try:
+            targets.append({"ref": ref, "id": resolve(t, ref)})
+        except CotillaError as e:
+            targets.append({"ref": ref, "id": None, "error": str(e)})
+    if not yes:
+        return {"dryRun": True, "group": group, "subject": subject, "html": content, "targets": targets}
+    for x in targets:
+        if x["id"] is None:
+            continue
+        try:
+            t.send(x["id"], content, subject)
+            x["sent"] = True
+        except CotillaError as e:
+            x["sent"], x["error"] = False, str(e)
+    return {"dryRun": False, "group": group, "targets": targets}
 
 
 def op_read(chats: list[str]) -> list[str]:
@@ -693,41 +738,41 @@ def build_server() -> Any:
     from mcp.types import ToolAnnotations
 
     server = MCPServer(name="cotilla", version=__version__, instructions=INSTRUCTIONS)
-    read = ToolAnnotations(read_only_hint=True)
-    write = ToolAnnotations(read_only_hint=False, destructive_hint=False)
+    ro = ToolAnnotations(read_only_hint=True)
+    rw = ToolAnnotations(read_only_hint=False, destructive_hint=False)
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=ro)
     def whoami() -> dict:
         """The signed-in account and its chat service."""
         return op_whoami()
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=ro)
     def chats(unread: bool = False, kind: str | None = None, query: str | None = None, limit: int = 100) -> list[dict]:
         """Conversations, newest first. kind: oneOnOne, group, meeting or channel; query: a part of the title."""
         return op_chats(unread, kind, query, limit)
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=ro)
     def waiting(days: int = 7, ignore: list[str] | None = None) -> list[dict]:
         """One-on-ones and groups where someone else wrote last: the ones that may wait for the user.
         ignore: senders to leave out, such as bots."""
         return op_waiting(days, tuple(ignore or ()))
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=ro)
     def history(chat: str, since: str | None = None, limit: int = 50, thread: str | None = None) -> dict:
         """Messages of one conversation, oldest first. since: ISO date; thread: a channel post id."""
         return op_history(chat, since, limit, thread)
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=ro)
     def search(query: str, days: int = 14, chats: int = 50) -> list[dict]:
         """Substring search over the recent history of the most recently active conversations."""
         return op_search(query, days, chats)
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=ro)
     def sections(name: str | None = None, with_chats: bool = False) -> list[dict]:
         """Sidebar sections and, with with_chats, the conversations in each."""
         return op_sections(name, with_chats)
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=ro)
     def channels(team: str | None = None) -> list[dict]:
         """Every channel of the user's teams, also the hidden ones, with membership."""
         return op_channels(team)
@@ -737,22 +782,33 @@ def build_server() -> Any:
         """Send markdown as the user. A dry run unless yes is true: show the preview and get approval first."""
         return op_send(chat, text, yes, thread=thread)
 
-    @server.tool(annotations=write)
+    @server.tool(annotations=ro)
+    def groups() -> dict[str, list[str]]:
+        """The broadcast groups: each name with its chats and channels."""
+        return op_groups()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
+    def broadcast(group: str, text: str, yes: bool = False, subject: str | None = None) -> dict:
+        """Send one markdown message to every chat and channel of a group. A dry run unless yes is true:
+        show the targets and the text, and get approval first. subject: the title of a channel post."""
+        return op_broadcast(group, text, yes, subject)
+
+    @server.tool(annotations=rw)
     def read(chats: list[str]) -> list[str]:
         """Mark conversations read up to their last message."""
         return op_read(chats)
 
-    @server.tool(annotations=write)
+    @server.tool(annotations=rw)
     def section(name: str | None = None, chats: list[str] | None = None, order: list[str] | None = None) -> list[str]:
         """Move chats into a sidebar section (created when missing), or put sections in this order."""
         return op_section(name, chats, order)
 
-    @server.tool(annotations=write)
+    @server.tool(annotations=rw)
     def notify(chats: list[str], level: str) -> list[str]:
         """Channel notifications: all, mentions or off. For a chat, off mutes it and anything else unmutes it."""
         return op_notify(chats, level)
 
-    @server.tool(annotations=write)
+    @server.tool(annotations=rw)
     def show_channel(chats: list[str]) -> list[str]:
         """Join and show standard channels that the team list hides."""
         return op_show_channel(chats)
@@ -835,6 +891,16 @@ def run(args: argparse.Namespace) -> None:  # noqa: C901 - one dispatch table, k
                 print(f"{'✓' if r['member'] else ' '} {r['teamName']} / {r['channel']}  {r['id']}") for r in rs
             ],
         )
+    elif c == "groups":
+        emit(op_groups(), args.json, lambda g: [print(f"{k}: {', '.join(v)}") for k, v in sorted(g.items())])
+    elif c == "broadcast":
+        text = Path(args.file).read_text() if args.file else args.text
+        r = op_broadcast(args.group, text, args.yes, args.subject, args.html)
+        for x in r["targets"]:
+            state = "error: " + x["error"] if x.get("error") else ("sent" if x.get("sent") else "would send")
+            print(f"  {x['ref']}  {x['id'] or ''}  {state}")
+        if r["dryRun"]:
+            print(f"\nDRY RUN — {r['group']}, subject {r['subject']!r}:\n{r['html']}\n\nre-run with --yes to send")
     elif c == "send":
         r = op_send(args.chat, args.text, args.yes, args.html, args.thread)
         print(
@@ -898,6 +964,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--thread", help="channel post id to reply under")
     s.add_argument("--text", required=True)
     s.add_argument("--html", action="store_true", help="--text is HTML")
+    s.add_argument("--yes", action="store_true")
+    reads("groups", "the broadcast groups and their chats")
+    s = sub.add_parser("broadcast", help="send one message to every chat of a group (dry run without --yes)")
+    s.add_argument("--group", required=True)
+    body = s.add_mutually_exclusive_group(required=True)
+    body.add_argument("--text")
+    body.add_argument("--file", help="a markdown file to send")
+    s.add_argument("--subject", help="the title of a channel post")
+    s.add_argument("--html", action="store_true", help="the text is HTML")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("read", help="mark conversations read")
     s.add_argument("--chat", action="append", required=True)

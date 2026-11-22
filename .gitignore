@@ -3,6 +3,7 @@ token.json
 *.token.json
 # not a credential, but it maps names to the real people you talk to
 aliases.json
+groups.json
 skype.json
 
 # --- python ---

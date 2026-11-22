@@ -1,0 +1,66 @@
+"""Broadcast: the groups file and the per-target results, with a fake Teams session."""
+
+import json
+
+import pytest
+
+import cotilla as c
+
+
+class FakeTeams:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, conv, content, subject=None):
+        if conv == "19:broken@thread.v2":
+            raise c.CotillaError("chatsvc -> HTTP 403")
+        self.sent.append((conv, subject))
+
+
+@pytest.fixture
+def groups(tmp_path, monkeypatch):
+    path = tmp_path / "groups.json"
+    path.write_text(json.dumps({"on-call": ["handover", "19:broken@thread.v2", "nobody"]}))
+    monkeypatch.setattr(c, "GROUPS", path)
+    fake = FakeTeams()
+    monkeypatch.setattr(c, "Teams", lambda: fake)
+
+    def resolve(_t, ref):
+        if ref == "nobody":
+            raise c.CotillaError("no chat matches 'nobody'")
+        return {"handover": "19:handover@thread.tacv2"}.get(ref, ref)
+
+    monkeypatch.setattr(c, "resolve", resolve)
+    return fake
+
+
+def test_load_groups_rejects_a_bad_shape(tmp_path):
+    path = tmp_path / "g.json"
+    path.write_text(json.dumps({"on-call": "not a list"}))
+    with pytest.raises(c.CotillaError):
+        c.load_groups(path)
+
+
+def test_load_groups_missing_file_is_empty(tmp_path):
+    assert c.load_groups(tmp_path / "none.json") == {}
+
+
+def test_unknown_group(groups):
+    with pytest.raises(c.CotillaError, match="no group"):
+        c.op_broadcast("announcements", "hi")
+
+
+def test_dry_run_sends_nothing(groups):
+    r = c.op_broadcast("on-call", "**hi**", subject="Handover")
+    assert r["dryRun"] is True and groups.sent == []
+    assert "<strong>hi</strong>" in r["html"]
+    assert [x["id"] for x in r["targets"]] == ["19:handover@thread.tacv2", "19:broken@thread.v2", None]
+
+
+def test_one_failure_does_not_stop_the_others(groups):
+    r = c.op_broadcast("on-call", "hi", yes=True, subject="Handover")
+    assert groups.sent == [("19:handover@thread.tacv2", "Handover")]
+    by_ref = {x["ref"]: x for x in r["targets"]}
+    assert by_ref["handover"]["sent"] is True
+    assert by_ref["19:broken@thread.v2"]["sent"] is False and "403" in by_ref["19:broken@thread.v2"]["error"]
+    assert "sent" not in by_ref["nobody"] and "no chat" in by_ref["nobody"]["error"]

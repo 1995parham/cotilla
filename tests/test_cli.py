@@ -28,8 +28,10 @@ MINIMAL = {
     "notify": ["--chat", "x", "--level", "off"],
     "show-channel": ["--chat", "x"],
     "alias": [],
+    "groups": [],
+    "broadcast": ["--group", "on-call", "--text", "hi"],
 }
-READS = ["whoami", "chats", "waiting", "history", "search", "sections", "channels"]
+READS = ["whoami", "chats", "waiting", "history", "search", "sections", "channels", "groups"]
 
 
 @pytest.mark.parametrize("cmd", sorted(MINIMAL))
@@ -38,9 +40,15 @@ def test_every_command_parses(cmd):
     assert args.cmd == cmd
 
 
-def test_send_is_a_dry_run_by_default():
-    args = c.build_parser().parse_args(["send", *MINIMAL["send"]])
+@pytest.mark.parametrize("cmd", ["send", "broadcast"])
+def test_writes_to_people_are_dry_runs_by_default(cmd):
+    args = c.build_parser().parse_args([cmd, *MINIMAL[cmd]])
     assert args.yes is False
+
+
+def test_broadcast_takes_text_or_file_not_both():
+    with pytest.raises(SystemExit):
+        c.build_parser().parse_args(["broadcast", "--group", "g", "--text", "a", "--file", "b"])
 
 
 @pytest.mark.parametrize("cmd", READS)
@@ -70,9 +78,13 @@ def test_mcp_tools():
         "section",
         "notify",
         "show_channel",
+        "groups",
+        "broadcast",
     }
     send = next(t for t in tools if t.name == "send")
     assert send.input_schema["properties"]["yes"]["default"] is False
+    broadcast = next(t for t in tools if t.name == "broadcast")
+    assert broadcast.input_schema["properties"]["yes"]["default"] is False
 
 
 def test_mcp_tool_annotations():
@@ -80,3 +92,6 @@ def test_mcp_tool_annotations():
     assert tools["history"].annotations.read_only_hint is True
     assert tools["send"].annotations.read_only_hint is False
     assert tools["send"].annotations.open_world_hint is True
+    assert tools["groups"].annotations.read_only_hint is True
+    assert tools["broadcast"].annotations.open_world_hint is True
+    assert tools["show_channel"].annotations.read_only_hint is False
