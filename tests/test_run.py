@@ -331,3 +331,12 @@ def test_mentions(monkeypatch, capsys):
         "  can you look?\n  https://teams.microsoft.com/l/message/x/5\n\n"
     )
     assert printed.err == "more remain: raise --limit or lower --days\nskipped a: 403\n"
+
+
+def test_catchup(monkeypatch, capsys):
+    chat = {"chatId": CHAT["id"], "chat": "alerts-prod", "kind": "group", "messages": [MESSAGE], "more": True}
+    monkeypatch.setattr(cli, "op_catchup", lambda *_a: {"chats": [chat], "skipped": [{"chat": "b", "error": "403"}]})
+    cli.main(["catchup", "--section", "Alerts"])
+    printed = capsys.readouterr()
+    assert printed.out.startswith("== alerts-prod  [group]  19:alerts-prod@thread.v2\n\n[2026-10-01 09:30] Ada Example")
+    assert printed.err == "more new messages in alerts-prod: raise --per-chat\nskipped b: 403\n"

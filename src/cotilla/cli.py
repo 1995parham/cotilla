@@ -18,6 +18,7 @@ from cotilla.ops import (
     NOTIFY,
     op_alias,
     op_broadcast,
+    op_catchup,
     op_channels,
     op_chats,
     op_get,
@@ -104,6 +105,20 @@ def _chats(args: argparse.Namespace) -> None:
 
 def _waiting(args: argparse.Namespace) -> None:
     emit(op_waiting(args.days, tuple(args.ignore)), args.json, print_chats)
+
+
+def print_catchup(found: dict) -> None:
+    for x in found["chats"]:
+        print(f"== {x['chat']}  [{x['kind']}]  {x['chatId']}\n")
+        print_messages({"messages": x["messages"]})
+        if x["more"]:
+            print(f"more new messages in {x['chat']}: raise --per-chat", file=sys.stderr)
+    for x in found["skipped"]:
+        print(f"skipped {x['chat']}: {x['error']}", file=sys.stderr)
+
+
+def _catchup(args: argparse.Namespace) -> None:
+    emit(op_catchup(args.section, args.per_chat, not args.full), args.json, print_catchup)
 
 
 def _history(args: argparse.Namespace) -> None:
@@ -249,6 +264,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "whoami": _whoami,
     "chats": _chats,
     "waiting": _waiting,
+    "catchup": _catchup,
     "history": _history,
     "get": _get,
     "search": _search,
@@ -296,6 +312,10 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s = reads("waiting", "chats where someone else wrote last")
     s.add_argument("--days", type=int, default=7)
     s.add_argument("--ignore", action="append", default=[], help="a sender to leave out (a bot), repeatable")
+    s = reads("catchup", "what is new in each unread chat since you last read it")
+    s.add_argument("--section", help="only the chats of sections whose name contains this")
+    s.add_argument("--per-chat", type=int, default=10, help="the most new messages to show per chat")
+    s.add_argument("--full", action="store_true", help="every field of each message, not the compact row")
     s = reads("history", "messages in one conversation, oldest first")
     s.add_argument("--chat", required=True, help="id, alias or title substring")
     s.add_argument("--thread", help="channel post id: that thread only")

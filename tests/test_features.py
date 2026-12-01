@@ -283,3 +283,92 @@ def test_mentions_name_a_chat_they_could_not_read(monkeypatch):
 def test_mentions_need_a_limit_of_one():
     with pytest.raises(CotillaError, match="limit must be at least 1"):
         ops.op_mentions(limit=0)
+
+
+# catchup
+
+
+def read_up_to(conv: dict, at: str) -> dict:
+    """`conv` with its read mark at the time `at`."""
+    ms = int(datetime.fromisoformat(at).timestamp() * 1000)
+    return conv | {"properties": {"consumptionhorizon": f"{ms};{ms};x"}}
+
+
+def catchup_fixture(monkeypatch) -> RecordingTeams:
+    """Three unread chats, a read one and a muted read one; prod has 4 new messages and an old one."""
+    old, mark = hours_ago(5), hours_ago(4)
+    prod = [raw("1", "old", at=old), raw("m", "mine", sender=ME, at=hours_ago(3.5))]
+    prod += [raw(str(i), f"new {i}", at=hours_ago(4 - i * 0.5)) for i in range(2, 6)]
+    prod.insert(3, {**raw("e", at=hours_ago(3.1)), "messagetype": "ThreadActivity/AddMember"})
+    return use(
+        monkeypatch,
+        conversations=[
+            read_up_to(conversation(PROD, "alerts-prod", 1.5), mark),
+            conversation("19:stage@thread.v2", "alerts-stage", 2) | {"properties": {}},
+            conversation("19:people@thread.v2", "people", 3),
+            read_up_to(conversation("19:quiet@thread.v2", "quiet", 6), mark),
+        ],
+        messages={
+            PROD: prod,
+            "19:stage@thread.v2": [raw("s", "stage down", at=hours_ago(2))],
+            "19:people@thread.v2": [raw("p", "lunch?", at=hours_ago(3))],
+        },
+    )
+
+
+def test_catchup_reads_each_unread_chat_after_its_mark(monkeypatch):
+    catchup_fixture(monkeypatch)
+    r = ops.op_catchup()
+    assert r["skipped"] == []
+    assert [(x["chat"], [m["id"] for m in x["messages"]], x["more"]) for x in r["chats"]] == [
+        ("alerts-prod", ["2", "3", "4", "5"], False),
+        ("alerts-stage", ["s"], False),
+        ("people", ["p"], False),
+    ]
+    assert set(r["chats"][0]["messages"][0]) == set(ops.COMPACT)
+
+
+def test_catchup_caps_each_chat(monkeypatch):
+    catchup_fixture(monkeypatch)
+    (prod, *_) = ops.op_catchup(per_chat=2)["chats"]
+    assert [m["id"] for m in prod["messages"]] == ["4", "5"]
+    assert prod["more"] is True
+
+
+def test_catchup_full_rows(monkeypatch):
+    catchup_fixture(monkeypatch)
+    (prod, *_) = ops.op_catchup(compact=False)["chats"]
+    assert "link" in prod["messages"][0]
+
+
+def test_catchup_filters_by_section(monkeypatch):
+    fake = catchup_fixture(monkeypatch)
+    fake._folders = {
+        "conversationFolders": [
+            {"name": "Alerts", "conversationFolderItems": [{"conversationId": PROD}, {"conversationId": "19:x"}]},
+            {"name": "People", "conversationFolderItems": [{"conversationId": "19:people@thread.v2"}]},
+        ]
+    }
+    assert [x["chat"] for x in ops.op_catchup(section="alert")["chats"]] == ["alerts-prod"]
+    with pytest.raises(CotillaError, match="no section matches 'nope'"):
+        ops.op_catchup(section="nope")
+
+
+def test_catchup_names_a_chat_it_could_not_read(monkeypatch):
+    fake = catchup_fixture(monkeypatch)
+    real_pages = fake.pages
+
+    def pages(conv, since):
+        if conv == PROD:
+            raise CotillaError("HTTP 403")
+        return real_pages(conv, since)
+
+    monkeypatch.setattr(fake, "pages", pages)
+    r = ops.op_catchup()
+    assert [x["chat"] for x in r["chats"]] == ["alerts-stage", "people"]
+    assert r["skipped"] == [{"chatId": PROD, "chat": "alerts-prod", "error": "HTTP 403"}]
+
+
+def test_catchup_needs_one_message_per_chat():
+    with pytest.raises(CotillaError, match="per_chat must be at least 1"):
+        ops.op_catchup(per_chat=0)

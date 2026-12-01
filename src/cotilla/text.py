@@ -445,6 +445,7 @@ def summarise(conv: dict, me: str | None, names: dict[str, str] | None = None) -
             "muted": props.get("alerts") == "false",
             "lastId": last.get("id"),
             "lastMs": last_ms,
+            "readMs": read_ms,
         }
     )
 

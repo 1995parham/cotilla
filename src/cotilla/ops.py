@@ -225,6 +225,55 @@ def op_history(
     return {"id": cid, "messages": [shorten(m, compact, max_chars) for m in kept[::-1]], "more": more}
 
 
+CATCHUP_CHATS = 300  # catchup looks for unread chats among this many of the most recent
+
+
+def op_catchup(section: str | None = None, per_chat: int = 10, compact: bool = True) -> dict:
+    """What arrived in each unread chat since the user last read it, in one call.
+
+    {"chats", "skipped"}: each unread chat (newest first, of the CATCHUP_CHATS most recent) as
+    {chatId, chat, kind, messages, more}, with the messages other people wrote after its read mark,
+    oldest first, at most `per_chat` of them; `more` says that more are new. `section` keeps only the
+    chats of the sidebar sections whose name contains it. Messages are compact unless `compact` is
+    false. A chat that cannot be read is named in `skipped` as {chatId, chat, error}.
+    """
+    if per_chat < 1:
+        raise CotillaError("per_chat must be at least 1")
+    t = Teams()
+    unread = [x for x in list_chats(t, CATCHUP_CHATS) if x["unread"]]
+    if section:
+        folders = [
+            f
+            for f in t.folders().get("conversationFolders", [])
+            if section.casefold() in (f.get("name") or "").casefold()
+        ]
+        if not folders:
+            raise CotillaError(f"no section matches {section!r}")
+        ids = {i["conversationId"] for f in folders for i in f.get("conversationFolderItems") or []}
+        unread = [x for x in unread if x["id"] in ids]
+    me = t.sk.get("me")
+    out, skipped = [], []
+    for x in unread:
+        read_at = datetime.fromtimestamp(x["readMs"] / 1000, UTC)
+        new: list[dict] = []
+        more = False
+        try:
+            for raw in islice(t.pages(x["id"], utc(read_at)), SEARCH_DEPTH):
+                m = simplify_msg(raw, me, x["id"])
+                if not chatty(m) or m["mine"] or before(m["created"], read_at + timedelta(milliseconds=1)):
+                    continue
+                if len(new) >= per_chat:
+                    more = True
+                    break
+                new.append(m)
+        except CotillaError as e:
+            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
+            continue
+        rows = [shorten(m, compact, None) for m in new[::-1]]
+        out.append({"chatId": x["id"], "chat": x["title"], "kind": x["kind"], "messages": rows, "more": more})
+    return {"chats": out, "skipped": skipped}
+
+
 def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:
     t = Teams()
     return waiting_from(list_chats(t, 400), ago(days), ignore)
