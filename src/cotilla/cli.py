@@ -184,7 +184,10 @@ def _picture(args: argparse.Namespace) -> None:
 
 
 def _read(args: argparse.Namespace) -> None:
-    print_lines([f"marked read {i}" for i in op_read(args.chat)])
+    r = op_read(args.chat)
+    print_lines([f"marked read {i}" for i in r["read"]])
+    for x in r["skipped"]:
+        print(f"skipped {x['ref']}: {x['reason']}", file=sys.stderr)
 
 
 def _section(args: argparse.Namespace) -> None:

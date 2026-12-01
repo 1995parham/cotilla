@@ -313,3 +313,33 @@ def test_cli_history_says_when_more_remain(monkeypatch, capsys):
     monkeypatch.setattr(cli, "op_history", lambda *_a: {"messages": [], "more": True})
     cli.main(["history", "--chat", "x"])
     assert capsys.readouterr().err == "older messages remain: raise --limit or set --since\n"
+
+
+def conversation(cid: str, topic: str, last: dict | None) -> dict:
+    return {"id": cid, "threadProperties": {"topic": topic}, **({"lastMessage": last} if last else {})}
+
+
+class CountingTeams(RecordingTeams):
+    listed = 0
+
+    def conversations(self, limit: int) -> list[dict]:
+        self.listed += 1
+        return super().conversations(limit)
+
+
+def test_op_read_reports_skipped(monkeypatch):
+    fake = CountingTeams(
+        conversations=[
+            conversation("19:a@thread.v2", "alerts-prod", message("<p>x</p>", id="7")),
+            conversation("19:e@thread.v2", "empty", None),
+        ]
+    )
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    got = ops.op_read(["alerts-prod", "19:old@thread.v2", "empty"])
+    assert got["read"] == ["19:a@thread.v2"]
+    assert got["skipped"] == [
+        {"ref": "19:old@thread.v2", "chatId": "19:old@thread.v2", "reason": "not among the 500 most recent chats"},
+        {"ref": "empty", "chatId": "19:e@thread.v2", "reason": "no message to mark read"},
+    ]
+    assert [c[:3] for c in fake.calls] == [("set_property", "19:a@thread.v2", "consumptionhorizon")]
+    assert fake.listed == 1

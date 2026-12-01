@@ -224,7 +224,12 @@ def test_show_channel(monkeypatch, capsys, dry, shown):
 
 
 def test_read(monkeypatch, capsys):
-    assert out(monkeypatch, capsys, ["read", "--chat", "x"], read=["19:a@thread.v2"]) == "marked read 19:a@thread.v2\n"
+    done = {"read": ["19:a@thread.v2"], "skipped": [{"ref": "old", "chatId": "19:o@thread.v2", "reason": "gone"}]}
+    monkeypatch.setattr(cli, "op_read", lambda *_a: done)
+    cli.main(["read", "--chat", "x"])
+    printed = capsys.readouterr()
+    assert printed.out == "marked read 19:a@thread.v2\n"
+    assert printed.err == "skipped old: gone\n"
 
 
 @pytest.mark.parametrize(

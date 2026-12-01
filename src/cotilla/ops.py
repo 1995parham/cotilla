@@ -110,19 +110,20 @@ def candidates(chats: list[dict]) -> str:
     return "\n".join(f"  {x['id']}  {x['title']}  [{x['kind']}]" for x in chats[:10])
 
 
-def find_chat(t: Teams, ref: str, write: bool = False) -> dict:
+def find_chat(t: Teams, ref: str, write: bool = False, chats: list[dict] | None = None) -> dict:
     """The conversation `ref` names, as a row of `list_chats` ({"id", "title", "kind", ...}).
 
     `ref` is a conversation id, an alias or a title. An id (or an alias of one) is taken as it is,
     without listing the chats, and its title is then None. A read takes a part of a title, and a
     title that matches exactly wins over the others. A write takes only the whole title (case does
-    not matter): a partial match fails with its candidates, even when there is only one.
+    not matter): a partial match fails with its candidates, even when there is only one. `chats`,
+    a listing the caller already has, saves listing them again.
     """
     ref = load_aliases().get(ref, ref)
     if ref.startswith(("19:", "8:", "48:")):
         return {"id": ref, "title": None, "kind": kind({"id": ref})}
     want = ref.casefold()
-    chats = list_chats(t, 500)
+    chats = list_chats(t, 500) if chats is None else chats
     exact = [x for x in chats if x["title"].casefold() == want]
     if len(exact) == 1:
         return exact[0]
@@ -393,18 +394,26 @@ def op_broadcast(
     return {"dryRun": False, "group": group, "targets": targets}
 
 
-def op_read(chats: list[str]) -> list[str]:
+def op_read(chats: list[str]) -> dict:
+    """Mark conversations read up to their last message: {"read": [ids], "skipped": [...]}.
+
+    A chat is read from the 500 most recent conversations, listed once. One outside them, or one
+    with no message, is skipped and named as {"ref", "chatId", "reason"}.
+    """
     t = Teams()
-    known = {x["id"]: x for x in list_chats(t, 500)}
-    done = []
+    listed = list_chats(t, 500)
+    known = {x["id"]: x for x in listed}
+    done, skipped = [], []
     for ref in chats:
-        cid = resolve(t, ref)
+        cid = find_chat(t, ref, chats=listed)["id"]
         x = known.get(cid)
         if not x or not x["lastId"]:
+            reason = "no message to mark read" if x else "not among the 500 most recent chats"
+            skipped.append({"ref": ref, "chatId": cid, "reason": reason})
             continue
         t.set_property(cid, "consumptionhorizon", f"{x['lastMs']};{int(time.time() * 1000)};{x['lastId']}")
         done.append(cid)
-    return done
+    return {"read": done, "skipped": skipped}
 
 
 def op_section(name: str | None = None, chats: list[str] | None = None, order: list[str] | None = None) -> list[str]:

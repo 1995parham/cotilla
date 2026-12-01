@@ -330,8 +330,12 @@ def _add_settings(server: "MCPServer") -> None:
 
     @server.tool(annotations=rw)
     @_surface
-    def read(chats: list[str]) -> list[str]:
-        """Mark conversations read up to their last message."""
+    def read(chats: list[str]) -> dict:
+        """Mark conversations read up to their last message.
+
+        Returns {"read": [ids], "skipped": [{"ref", "chatId", "reason"}]}: a chat outside the 500 most
+        recent, or one with no message, is named in `skipped`.
+        """
         return op_read(chats)
 
     @server.tool(annotations=rw)
