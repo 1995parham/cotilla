@@ -4,7 +4,7 @@ import json
 import random
 import time
 from typing import Any
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 import requests
 
@@ -34,8 +34,20 @@ class Teams:
 
     # chat service
 
+    def url(self, path: str) -> str:
+        """The chat-service URL of `path`; a full URL, such as a backward link, only on the same host.
+
+        The session sends the skype token with every request, so a URL on any other host is refused.
+        """
+        if not path.startswith(("https://", "http://")):
+            return self.sk["chat"] + path
+        parts = urlsplit(path)
+        if parts.scheme != "https" or parts.netloc != urlsplit(self.sk["chat"]).netloc:
+            raise CotillaError(f"refused to send the skype token to {parts.netloc}")
+        return path
+
     def request(self, method: str, path: str, **kw: Any) -> requests.Response:
-        url = path if path.startswith("https://") else self.sk["chat"] + path
+        url = self.url(path)
         with network(method, url):
             r = self.s.request(method, url, timeout=60, **kw)
         if r.status_code == 401:

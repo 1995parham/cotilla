@@ -49,6 +49,21 @@ def test_a_full_url_is_used_as_given(teams, http):
     assert teams.call("GET", f"{CHAT}/v1/threads/x") == {"id": "x"}
 
 
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("https://evil.example/v1/threads/x", "evil.example"),
+        ("https://emea.ng.msg.teams.microsoft.com.evil.example/x", "emea.ng.msg.teams.microsoft.com.evil.example"),
+        ("http://emea.ng.msg.teams.microsoft.com/v1/threads/x", "emea.ng.msg.teams.microsoft.com"),
+    ],
+    ids=["foreign host", "lookalike host", "plain http"],
+)
+def test_request_refuses_foreign_absolute_url(teams, http, url, host):
+    with pytest.raises(CotillaError, match=f"^refused to send the skype token to {re.escape(host)}$"):
+        teams.call("GET", url)
+    assert len(http.calls) == 0
+
+
 def fixture(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text())
 
