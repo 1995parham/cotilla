@@ -1,10 +1,13 @@
-"""The release check: a tag is released only when it, the package, server.json and the changelog agree."""
+"""The release: a tag is released only when it, the package, server.json and the changelog agree, and
+release.yml publishes it in order, with no stored token and a pinned mcp-publisher."""
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / ".github" / "scripts" / "release.py"
@@ -132,3 +135,74 @@ def test_main_exits_with_every_problem(tmp_path):
 def test_the_repository_agrees_with_itself():
     """Whatever the next tag is, the package and server.json already carry one version."""
     assert len(set(release.versions().values())) == 1
+
+
+WORKFLOW = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
+JOBS = WORKFLOW["jobs"]
+
+
+def steps(job: str) -> list[dict]:
+    return JOBS[job]["steps"]
+
+
+def test_the_workflow_runs_only_for_a_version_tag():
+    assert WORKFLOW[True] == {"push": {"tags": ["v*"]}}
+
+
+def test_the_workflow_token_has_no_permission_unless_a_job_asks():
+    assert WORKFLOW["permissions"] == {}
+    assert WORKFLOW["concurrency"]["cancel-in-progress"] is False
+
+
+def test_the_jobs_run_build_then_pypi_then_the_release_and_the_registry():
+    assert "needs" not in JOBS["build"]
+    assert JOBS["pypi"]["needs"] == "build"
+    assert JOBS["github-release"]["needs"] == "pypi"
+    assert JOBS["mcp-registry"]["needs"] == "pypi"
+
+
+def test_only_the_publishing_jobs_get_an_oidc_token():
+    with_oidc = {name for name, job in JOBS.items() if job["permissions"].get("id-token") == "write"}
+    assert with_oidc == {"pypi", "mcp-registry"}
+    assert JOBS["github-release"]["permissions"] == {"contents": "write"}
+    assert JOBS["build"]["permissions"] == {"contents": "read"}
+
+
+def test_pypi_publishes_from_its_environment_with_no_stored_token():
+    assert JOBS["pypi"]["environment"] == {"name": "pypi", "url": "https://pypi.org/p/cotilla"}
+    assert JOBS["pypi"]["permissions"] == {"id-token": "write"}
+    (publish,) = [step for step in steps("pypi") if step["uses"].startswith("pypa/gh-action-pypi-publish@")]
+    assert "with" not in publish
+
+
+def test_the_build_checks_the_tag_first_and_writes_the_notes():
+    runs = [step.get("run", "") for step in steps("build")]
+    check = next(i for i, run in enumerate(runs) if ".github/scripts/release.py" in run)
+    assert '"$GITHUB_REF_NAME" --notes notes.md' in runs[check]
+    assert check < runs.index("uv build")
+
+
+def test_the_build_uses_no_cache():
+    (setup,) = [step for step in steps("build") if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert setup["with"]["enable-cache"] is False
+
+
+def test_the_release_carries_the_changelog_and_the_distributions():
+    (create,) = [step["run"] for step in steps("github-release") if "run" in step]
+    for flag in ('"$GITHUB_REF_NAME" dist/*', "--notes-file notes.md", "--generate-notes", "--verify-tag"):
+        assert flag in create
+
+
+def test_mcp_publisher_is_pinned_to_a_release_and_its_checksum():
+    env = JOBS["mcp-registry"]["env"]
+    assert re.fullmatch(r"v\d+\.\d+\.\d+", env["MCP_PUBLISHER_VERSION"])
+    assert re.fullmatch(r"[0-9a-f]{64}", env["MCP_PUBLISHER_SHA256"])
+    runs = "\n".join(step.get("run", "") for step in steps("mcp-registry"))
+    assert "releases/latest" not in runs
+    assert "sha256sum --check --strict" in runs
+    assert (
+        runs.index("sha256sum")
+        < runs.index("tar xzf")
+        < runs.index("login github-oidc")
+        < runs.index("mcp-publisher publish")
+    )

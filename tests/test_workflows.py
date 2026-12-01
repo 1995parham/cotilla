@@ -16,7 +16,7 @@ PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 
 
 def test_there_are_workflows():
-    assert {path.name for path in FILES} >= {"ci.yml", "zizmor.yml", "upgrade.yml"}
+    assert {path.name for path in FILES} >= {"ci.yml", "zizmor.yml", "upgrade.yml", "release.yml"}
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda path: path.name)
