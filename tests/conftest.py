@@ -23,6 +23,7 @@ ENV = (
     "COTILLA_TENANT",
     "COTILLA_UPLOAD_DIR",
     "COTILLA_READONLY",
+    "COTILLA_EXPERIMENTAL",
 )
 
 
@@ -53,6 +54,7 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "TENANT", "organizations")
     monkeypatch.setattr(config, "UPLOAD_DIR", None)
     monkeypatch.setattr(config, "READONLY", False)
+    monkeypatch.setattr(config, "EXPERIMENTAL", False)
     return home
 
 
@@ -87,6 +89,12 @@ def skype_cache(**over: Any) -> dict:
         "upn": "me@acme.example",
         **over,
     }
+
+
+@pytest.fixture
+def experimental(monkeypatch) -> None:
+    """Turn on the routes behind COTILLA_EXPERIMENTAL."""
+    monkeypatch.setattr(config, "EXPERIMENTAL", True)
 
 
 @pytest.fixture

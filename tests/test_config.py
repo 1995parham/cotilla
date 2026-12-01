@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from cotilla import config
+from cotilla.errors import CotillaError
 
 posix = pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX")
 
@@ -102,3 +103,21 @@ def test_an_explicit_token_wins_over_the_profile(tmp_path):
     got = paths(COTILLA_PROFILE="work", COTILLA_TOKEN=str(tmp_path / "t.json"))
     assert got["TOKEN"] == str(tmp_path / "t.json")
     assert got["SKYPE"].endswith("skype-work.json")
+
+
+@pytest.mark.parametrize(("value", "on"), [("1", True), ("true", True), ("YES", True), ("0", False), ("", False)])
+def test_the_experimental_variable(monkeypatch, value, on):
+    monkeypatch.setenv("COTILLA_EXPERIMENTAL", value)
+    code = "from cotilla import config; print(config.EXPERIMENTAL)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.strip() == str(on)
+
+
+def test_an_experimental_feature_is_refused_without_the_flag():
+    with pytest.raises(CotillaError, match="COTILLA_EXPERIMENTAL=1"):
+        config.require_experimental("edit")
+
+
+@pytest.mark.usefixtures("experimental")
+def test_an_experimental_feature_runs_with_the_flag():
+    config.require_experimental("edit")

@@ -9,6 +9,9 @@
     COTILLA_READONLY  1 serves only the MCP tools that read (default: all tools)
     COTILLA_UPLOAD_DIR  the folder the MCP server may send images from (default: none, so no images
                      over MCP); the command line takes images from anywhere
+    COTILLA_EXPERIMENTAL  1 turns on the chat-service routes nobody has checked against a live
+                     account yet: getting, editing and deleting one message, the activity feed,
+                     and reading up to a message or marking a chat unread (default: off)
 
 The short-lived skype token is cached under XDG_STATE_HOME, in a file of its own per login (see
 `skype_path`), so two servers signed in to different accounts never overwrite each other's. Other
@@ -35,6 +38,7 @@ ALIASES = Path(os.environ.get("COTILLA_ALIASES", CONFIG / "aliases.json")).expan
 GROUPS = Path(os.environ.get("COTILLA_GROUPS", CONFIG / "groups.json")).expanduser()
 TENANT = os.environ.get("COTILLA_TENANT", "organizations")
 READONLY = os.environ.get("COTILLA_READONLY", "").strip().lower() in {"1", "true", "yes"}
+EXPERIMENTAL = os.environ.get("COTILLA_EXPERIMENTAL", "").strip().lower() in {"1", "true", "yes"}
 UPLOAD_DIR = Path(os.environ["COTILLA_UPLOAD_DIR"]).expanduser() if os.environ.get("COTILLA_UPLOAD_DIR") else None
 
 
@@ -68,6 +72,12 @@ def write_private(path: Path, text: str) -> None:
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+
+
+def require_experimental(what: str) -> None:
+    """Refuse `what`, a feature on a route nobody has checked live, unless COTILLA_EXPERIMENTAL is set."""
+    if not EXPERIMENTAL:
+        raise CotillaError(f"{what} is experimental: set COTILLA_EXPERIMENTAL=1 to use it")
 
 
 def load_aliases() -> dict:
