@@ -1,4 +1,4 @@
-"""A write over MCP goes out only once the user approved it: by elicitation, or by the dry run's token."""
+"""A write over MCP is confirmed on the server: by the user through elicitation, or by the dry run's token."""
 
 import asyncio
 import json
