@@ -1,0 +1,29 @@
+{
+    "messages": [
+        {
+            "id": "1700000000003",
+            "messagetype": "RichText/Html",
+            "content": "<p>message 3</p>",
+            "imdisplayname": "Ada Example",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:00000000-0000-4000-8000-000000000001",
+            "originalarrivaltime": "2026-11-30T10:03:00.000Z"
+        },
+        {
+            "id": "1700000000002",
+            "messagetype": "RichText/Html",
+            "content": "<p>message 2</p>",
+            "imdisplayname": "Ada Example",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:00000000-0000-4000-8000-000000000001",
+            "originalarrivaltime": "2026-11-30T10:02:00.000Z"
+        },
+        {
+            "id": "1700000000001",
+            "messagetype": "RichText/Html",
+            "content": "<p>message 1</p>",
+            "imdisplayname": "Ada Example",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:00000000-0000-4000-8000-000000000001",
+            "originalarrivaltime": "2026-11-30T10:01:00.000Z"
+        }
+    ],
+    "_metadata": {}
+}

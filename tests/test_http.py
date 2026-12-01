@@ -1,5 +1,8 @@
 """The HTTP layer, cotilla.client.Teams, against faked chatsvc, AMS, CSA and NSS responses."""
 
+import json
+from pathlib import Path
+
 import pytest
 from responses import matchers
 
@@ -8,6 +11,8 @@ from cotilla.errors import CotillaError
 
 CHAT = "https://emea.ng.msg.teams.microsoft.com"
 CONVS = f"{CHAT}/v1/users/ME/conversations"
+MSGS = f"{CONVS}/19%3Aalerts-prod%40thread.v2/messages"
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def test_401_drops_the_skype_cache(teams, http):
@@ -39,3 +44,71 @@ def test_call_sends_the_skype_token(teams, http):
 def test_a_full_url_is_used_as_given(teams, http):
     http.get(f"{CHAT}/v1/threads/x", json={"id": "x"})
     assert teams.call("GET", f"{CHAT}/v1/threads/x") == {"id": "x"}
+
+
+def fixture(name: str) -> dict:
+    return json.loads((FIXTURES / name).read_text())
+
+
+@pytest.fixture
+def two_pages_of_conversations(http):
+    first = http.get(
+        CONVS,
+        json=fixture("conversations-1.json"),
+        match=[matchers.query_param_matcher({"view": "msnp24Equivalent", "pageSize": "200"})],
+    )
+    second = http.get(
+        CONVS, json=fixture("conversations-2.json"), match=[matchers.query_param_matcher({"syncState": "page2"})]
+    )
+    return first, second
+
+
+def test_conversations_follow_the_backward_link(teams, two_pages_of_conversations):
+    first, second = two_pages_of_conversations
+    got = teams.conversations(500)
+    assert [c["threadProperties"]["topic"] for c in got] == ["alerts-prod", "acme-release", "acme-oncall"]
+    assert (first.call_count, second.call_count) == (1, 1)
+    assert "pageSize" not in second.calls[0].request.url
+
+
+def test_conversations_stop_at_the_limit(teams, http):
+    first = http.get(CONVS, json=fixture("conversations-1.json"))
+    assert [c["id"] for c in teams.conversations(1)] == ["19:alerts-prod@thread.v2"]
+    assert first.call_count == 1
+    assert "pageSize=1" in first.calls[0].request.url
+
+
+def test_conversations_stop_on_an_empty_page(teams, http):
+    http.get(CONVS, json={"conversations": [], "_metadata": {"backwardLink": f"{CONVS}?syncState=loop"}})
+    assert teams.conversations(10) == []
+    assert len(http.calls) == 1
+
+
+@pytest.fixture
+def two_pages_of_messages(http):
+    first = http.get(
+        MSGS,
+        json=fixture("messages-1.json"),
+        match=[matchers.query_param_matcher({"startTime": "1"}, strict_match=False)],
+    )
+    second = http.get(
+        MSGS, json=fixture("messages-2.json"), match=[matchers.query_param_matcher({"syncState": "page2"})]
+    )
+    return first, second
+
+
+def test_messages_come_oldest_first(teams, two_pages_of_messages):
+    got = teams.messages("19:alerts-prod@thread.v2", 50, None)
+    assert [m["content"] for m in got] == [f"<p>message {i}</p>" for i in range(1, 6)]
+
+
+def test_messages_stop_at_since(teams, two_pages_of_messages):
+    got = teams.messages("19:alerts-prod@thread.v2", 50, "2026-11-30T10:03:00.000Z")
+    assert [m["content"] for m in got] == ["<p>message 3</p>", "<p>message 4</p>", "<p>message 5</p>"]
+
+
+def test_messages_stop_at_the_limit(teams, two_pages_of_messages):
+    first, second = two_pages_of_messages
+    got = teams.messages("19:alerts-prod@thread.v2", 2, None)
+    assert [m["content"] for m in got] == ["<p>message 4</p>", "<p>message 5</p>"]
+    assert second.call_count == 0

@@ -1,0 +1,23 @@
+{
+    "conversations": [
+        {
+            "id": "19:alerts-prod@thread.v2",
+            "threadProperties": {
+                "topic": "alerts-prod"
+            },
+            "properties": {},
+            "lastMessage": {}
+        },
+        {
+            "id": "19:acme-release@thread.v2",
+            "threadProperties": {
+                "topic": "acme-release"
+            },
+            "properties": {},
+            "lastMessage": {}
+        }
+    ],
+    "_metadata": {
+        "backwardLink": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/conversations?syncState=page2"
+    }
+}

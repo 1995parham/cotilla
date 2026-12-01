@@ -1,0 +1,13 @@
+{
+    "conversations": [
+        {
+            "id": "19:acme-oncall@thread.v2",
+            "threadProperties": {
+                "topic": "acme-oncall"
+            },
+            "properties": {},
+            "lastMessage": {}
+        }
+    ],
+    "_metadata": {}
+}
