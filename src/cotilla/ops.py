@@ -811,7 +811,7 @@ def resolve_mentions(t: Teams, text: str, conv: str | None, raw_html: bool = Fal
     me = t.sk.get("me")
     names = load_names()
     members: set[str] | None = None
-    if conv:
+    if conv and any(target is None for _, target in refs):  # a mention by id needs no roster and no names
         if not conv.endswith("@thread.tacv2"):
             members = set(t.members(conv))
         names |= remember(list(islice(t.pages(conv, None), MENTION_PAGE)), me)

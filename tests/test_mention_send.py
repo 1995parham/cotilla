@@ -136,6 +136,12 @@ def test_an_id_names_anyone_and_keeps_the_label():
     assert r["mentions"] == [{"name": "Cy", "mri": CY}]
 
 
+def test_mentions_by_id_read_no_roster_and_no_messages(team):
+    team.rosters = {}
+    ops.op_send("team", "@[Cy](00000000-0000-4000-8000-000000000014)")
+    assert team.read_messages == 0
+
+
 @pytest.mark.usefixtures("team")
 def test_a_bad_id_is_refused():
     with pytest.raises(CotillaError, match="not an Entra object id"):
