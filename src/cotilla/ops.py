@@ -18,6 +18,8 @@ from cotilla.errors import CotillaError
 from cotilla.text import (
     before,
     body_html,
+    call_info,
+    call_names,
     chatty,
     chronological,
     clean,
@@ -421,6 +423,111 @@ def newest(hits: list[dict], start: datetime) -> list[tuple[datetime, dict]]:
     """`hits` paired with their instants, newest first (an unreadable time counts as `start`)."""
     timed = [(instant(h["created"]) or start, h) for h in hits]
     return sorted(timed, key=lambda p: p[0], reverse=True)
+
+
+def minutes_between(start: str | None, end: datetime) -> int | None:
+    """Whole minutes from `start` (a chat service time) to `end`; None when `start` is unknown."""
+    at = instant(start)
+    return round((end - at).total_seconds() / 60) if at else None
+
+
+def chat_calls(t: Teams, x: dict, since: str, seen: dict[str, str]) -> tuple[list[dict], list[dict]]:
+    """(ongoing, ended): the calls of one chat that started, or ended, since `since`.
+
+    The messages come newest first, so a call's end is read before its start: a start whose callId
+    has no end is a call going on now. An end whose start is older than the messages read is still
+    an ended call. The participants of each call message, and its sender, go into `seen`.
+    """
+    me = t.sk.get("me")
+    starts: dict[str, dict] = {}
+    ends: dict[str, dict] = {}
+    for raw in islice(t.pages(x["id"], since), SEARCH_DEPTH):
+        seen |= names_in([raw], me)
+        if not (raw.get("messagetype") or "").startswith("Event/Call"):
+            continue
+        content = clean(raw.get("content") or "")
+        info = call_info(content)
+        seen |= call_names(content, me)
+        if not info["callId"]:
+            continue
+        row = info | {"at": raw.get("originalarrivaltime") or raw.get("composetime"), "id": raw.get("id")}
+        (ends if info["ended"] else starts).setdefault(info["callId"], row)
+    chat = {"chatId": x["id"], "chat": named(x["id"], x["title"], me, seen), "kind": x["kind"]}
+    now = datetime.now(UTC)
+    ongoing = []
+    for cid, s in starts.items():
+        if cid in ends:
+            continue
+        at = s["startedAt"] or s["at"]
+        ongoing.append(
+            chat
+            | {"callId": cid, "startedAt": at, "minutes": minutes_between(at, now)}
+            | {"organizer": s["organizer"], "meetingType": s["meetingType"], "link": call_link(x["id"], s)}
+        )
+    done = []
+    for cid, e in ends.items():
+        s = starts.get(cid, {})
+        ended_at = instant(e["at"])
+        at = s.get("startedAt") or e["startedAt"] or s.get("at")
+        if at is None and ended_at and e["seconds"] is not None:
+            at = utc(ended_at - timedelta(seconds=e["seconds"]))
+        done.append(
+            chat
+            | {"callId": cid, "startedAt": at, "endedAt": e["at"]}
+            | {"minutes": round(e["seconds"] / 60) if e["seconds"] is not None else None}
+            | {"participants": e["participants"], "organizer": e["organizer"] or s.get("organizer")}
+            | {"meetingType": e["meetingType"] or s.get("meetingType"), "link": call_link(x["id"], s or e)}
+        )
+    return ongoing, done
+
+
+def call_link(conv: str, row: dict) -> str | None:
+    """The Teams link of a call's message, which opens its chat at the call."""
+    return message_link(conv, row["id"]) if row.get("id") else None
+
+
+CALLS_HOURS, CALLS_CHATS = 12, 50  # calls looks at the chats active in this many hours, at most this many
+
+
+def op_calls(hours: float = CALLS_HOURS, chats: int = CALLS_CHATS, ended: bool = False) -> dict:
+    """The Teams calls going on now in the `chats` most recent conversations active in the last `hours`.
+
+    {"ongoing", "ended", "skipped"}. A call is going on when its chat holds its callStarted message
+    and no callEnded message with the same callId; it is found only when it started in the window.
+    Each ongoing call is {chatId, chat, kind, callId, startedAt, minutes, organizer, meetingType,
+    link}: `startedAt` is its conversationStartTime, else the arrival of its start message (UTC),
+    `minutes` how long it has run, and `link` opens the chat at the call. With `ended`, `ended`
+    lists the calls that ended in the window too, each with `endedAt`, `minutes` (its duration) and
+    `participants` (display names); otherwise it is empty. Both are newest first. A chat that cannot
+    be read is skipped and named in `skipped` as {chatId, chat, error}.
+    """
+    if hours <= 0:
+        raise CotillaError("hours must be more than 0")
+    if chats < 1:
+        raise CotillaError("chats must be at least 1")
+    t = Teams()
+    since = ago(hours / 24)
+    start = instant(since) or datetime.now(UTC)
+    ongoing: list[dict] = []
+    done: list[dict] = []
+    skipped: list[dict] = []
+    seen: dict[str, str] = {}  # {MRI: name} of the senders and participants read, for the name cache
+    for x in list_chats(t, chats):
+        if before(x["last"], start):
+            continue
+        try:
+            now, then = chat_calls(t, x, since, seen)
+        except CotillaError as e:
+            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
+            continue
+        ongoing += now
+        done += then
+    remember_names(seen)
+    return {
+        "ongoing": sorted(ongoing, key=lambda c: c["startedAt"] or "", reverse=True),
+        "ended": sorted(done, key=lambda c: c["endedAt"] or "", reverse=True) if ended else [],
+        "skipped": skipped,
+    }
 
 
 FEED = "48:notifications"  # the activity feed: one item per mention, reply or reaction
