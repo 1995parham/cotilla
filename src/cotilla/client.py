@@ -167,9 +167,10 @@ class Teams:
         )
         if r.status_code >= 300:
             try:
-                err = r.json().get("error") or r.text[:300]
+                data = r.json()
             except ValueError:
-                err = r.text[:300]
+                data = None
+            err = (data.get("error") if isinstance(data, dict) else None) or r.text[:300]
             raise CotillaError(f"csa {method} {api} -> HTTP {r.status_code} {err}")
         return r.json() if r.content else {}
 

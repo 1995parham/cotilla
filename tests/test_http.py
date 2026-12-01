@@ -263,6 +263,7 @@ def test_channels_flatten_the_teams(teams, http, scoped):
         ({"json": {"error": "folder not found"}}, "folder not found"),
         ({"json": {"message": "no error key"}}, '{"message": "no error key"}'),
         ({"body": "<html>bad gateway</html>"}, "<html>bad gateway</html>"),
+        ({"json": ["not", "an", "object"]}, '["not", "an", "object"]'),
     ],
 )
 def test_csa_errors(teams, http, scoped, kwargs, shown):
