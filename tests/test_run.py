@@ -309,3 +309,25 @@ def test_get_prints_the_message_between_its_neighbours(monkeypatch, capsys):
         "[2026-10-01 09:30] Ada Example (edited)  #1",
         "[2026-10-01 09:30] Ada Example  #2",
     ]
+
+
+def test_mentions(monkeypatch, capsys):
+    row = {
+        "kind": "mention",
+        "chat": None,
+        "chatId": "19:general@thread.tacv2",
+        "id": "5",
+        "from": "Ada Example",
+        "created": "2026-10-01T09:30:00Z",
+        "text": "can you look?",
+        "link": "https://teams.microsoft.com/l/message/x/5",
+    }
+    found = {"mentions": [row], "source": "feed", "truncated": True, "skipped": [{"chat": "a", "error": "403"}]}
+    monkeypatch.setattr(cli, "op_mentions", lambda *_a: found)
+    cli.main(["mentions"])
+    printed = capsys.readouterr()
+    assert printed.out == (
+        "[2026-10-01 09:30] mention  Ada Example  in 19:general@thread.tacv2  #5\n"
+        "  can you look?\n  https://teams.microsoft.com/l/message/x/5\n\n"
+    )
+    assert printed.err == "more remain: raise --limit or lower --days\nskipped a: 403\n"

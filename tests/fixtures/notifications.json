@@ -1,0 +1,65 @@
+{
+    "messages": [
+        {
+            "id": "4",
+            "messagetype": "Text",
+            "content": "",
+            "imdisplayname": "Activity",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/28:00000000-0000-4000-8000-000000000003",
+            "originalarrivaltime": "2026-11-30T10:05:01.000Z",
+            "properties": {
+                "activity": "{\"activityType\": \"mention\", \"activitySubtype\": \"person\", \"activityTimestamp\": \"2026-11-30T10:05:00.000Z\", \"sourceThreadId\": \"19:general@thread.tacv2\", \"sourceMessageId\": 1700000000500, \"sourceReplyChainId\": 1700000000000, \"sourceThreadTopic\": \"General\", \"sourceUserImDisplayName\": \"Ada Example\", \"messagePreview\": \"Me can you look at node-1?\"}"
+            }
+        },
+        {
+            "id": "3",
+            "messagetype": "Text",
+            "content": "",
+            "imdisplayname": "Activity",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/28:00000000-0000-4000-8000-000000000003",
+            "originalarrivaltime": "2026-11-30T09:00:01.000Z",
+            "properties": {
+                "activity": {
+                    "activityType": "reactionInChat",
+                    "activityTimestamp": "2026-11-30T09:00:00.000Z",
+                    "sourceThreadId": "19:alerts-prod@thread.v2",
+                    "sourceMessageId": "1700000000004",
+                    "sourceUserImDisplayName": "Bo Example",
+                    "messagePreview": "disk full"
+                }
+            }
+        },
+        {
+            "id": "2",
+            "messagetype": "Text",
+            "content": "",
+            "imdisplayname": "Activity",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/28:00000000-0000-4000-8000-000000000003",
+            "originalarrivaltime": "2026-11-30T08:00:01.000Z",
+            "properties": {
+                "activity": "{\"activityType\": \"teamMembershipChange\", \"activityTimestamp\": \"2026-11-30T08:00:00.000Z\", \"sourceThreadId\": \"19:general@thread.tacv2\", \"sourceMessageId\": \"1\"}"
+            }
+        },
+        {
+            "id": "1",
+            "messagetype": "Text",
+            "content": "",
+            "imdisplayname": "Activity",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/28:00000000-0000-4000-8000-000000000003",
+            "originalarrivaltime": "2026-11-30T07:00:00.000Z",
+            "properties": {}
+        },
+        {
+            "id": "0",
+            "messagetype": "Text",
+            "content": "",
+            "imdisplayname": "Activity",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/28:00000000-0000-4000-8000-000000000003",
+            "originalarrivaltime": "2026-11-30T06:00:00.000Z",
+            "properties": {
+                "activity": "{broken"
+            }
+        }
+    ],
+    "_metadata": {}
+}

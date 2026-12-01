@@ -23,6 +23,7 @@ from cotilla.ops import (
     op_get,
     op_groups,
     op_history,
+    op_mentions,
     op_notify,
     op_open_chat,
     op_picture,
@@ -133,6 +134,21 @@ def _search(args: argparse.Namespace) -> None:
     emit(op_search(args.query, args.days, args.chats, args.limit, args.full), args.json, print_search)
 
 
+def print_mentions(found: dict) -> None:
+    for x in found["mentions"]:
+        where = x["chat"] or x["chatId"]
+        print(f"[{when(x['created'])}] {x['kind']}  {x['from']}  in {where}  #{x['id']}")
+        print(f"  {x['text']}\n  {x['link']}\n")
+    if found["truncated"]:
+        print("more remain: raise --limit or lower --days", file=sys.stderr)
+    for x in found["skipped"]:
+        print(f"skipped {x['chat']}: {x['error']}", file=sys.stderr)
+
+
+def _mentions(args: argparse.Namespace) -> None:
+    emit(op_mentions(args.days, args.chats, args.limit), args.json, print_mentions)
+
+
 def _sections(args: argparse.Namespace) -> None:
     emit(
         op_sections(args.name, args.chats),
@@ -236,6 +252,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "history": _history,
     "get": _get,
     "search": _search,
+    "mentions": _mentions,
     "sections": _sections,
     "channels": _channels,
     "groups": _groups,
@@ -297,6 +314,10 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--chats", type=int, default=50, help="how many recent conversations to scan")
     s.add_argument("--limit", type=int, default=30, help="the newest matches to show (default 30)")
     s.add_argument("--full", action="store_true", help="the whole message of each hit, not a snippet")
+    s = reads("mentions", "who mentioned you (the activity feed with COTILLA_EXPERIMENTAL)")
+    s.add_argument("--days", type=int, default=7)
+    s.add_argument("--chats", type=int, default=50, help="how many recent conversations to scan without the feed")
+    s.add_argument("--limit", type=int, default=30)
     s = reads("sections", "sidebar sections")
     s.add_argument("--name", help="section name substring")
     s.add_argument("--chats", action="store_true", help="list the conversations in each")

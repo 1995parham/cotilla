@@ -19,12 +19,14 @@ from cotilla.text import (
     before,
     body_html,
     chatty,
+    clean,
     image_info,
     img_tag,
     instant,
     is_link,
     kind,
     member_names,
+    message_link,
     move_actions,
     mri_of,
     parse_link,
@@ -285,6 +287,94 @@ def newest(hits: list[dict], start: datetime) -> list[tuple[datetime, dict]]:
     """`hits` paired with their instants, newest first (an unreadable time counts as `start`)."""
     timed = [(instant(h["created"]) or start, h) for h in hits]
     return sorted(timed, key=lambda p: p[0], reverse=True)
+
+
+FEED = "48:notifications"  # the activity feed: one item per mention, reply or reaction
+ACTIVITIES = ("mention", "reply", "reaction")  # what an activity's type must name for mentions to keep it
+
+
+def feed_row(raw: dict) -> dict | None:
+    """An activity feed item as a mentions row, or None when it is not a mention, reply or reaction.
+
+    The item's `properties.activity` (an object, or one as JSON) names the activity's type and the
+    message it points at. Its shape comes from the Teams web client, not from a live check.
+    """
+    activity = (raw.get("properties") or {}).get("activity")
+    if isinstance(activity, str):
+        try:
+            activity = json.loads(activity)
+        except ValueError:
+            return None
+    if not isinstance(activity, dict):
+        return None
+    what = str(activity.get("activityType") or "")
+    if not any(a in what.casefold() for a in ACTIVITIES):
+        return None
+    chat, message = activity.get("sourceThreadId"), activity.get("sourceMessageId")
+    if not chat or not message:
+        return None
+    message, post = str(message), activity.get("sourceReplyChainId")
+    return {
+        "kind": what,
+        "chat": activity.get("sourceThreadTopic"),
+        "chatId": chat,
+        "id": message,
+        "from": activity.get("sourceUserImDisplayName") or raw.get("imdisplayname"),
+        "created": activity.get("activityTimestamp") or raw.get("originalarrivaltime"),
+        "text": snippet(clean(str(activity.get("messagePreview") or "")), ""),
+        "link": message_link(chat, message, str(post) if post else None),
+    }
+
+
+def feed_mentions(t: Teams, since: str) -> list[dict]:
+    """The mentions, replies and reactions of the activity feed since `since`. Experimental."""
+    rows = (feed_row(raw) for raw in islice(t.pages(FEED, since), SEARCH_DEPTH))
+    return [r for r in rows if r]
+
+
+def scan_mentions(t: Teams, since: str, chats: int, skipped: list[dict]) -> list[dict]:
+    """The messages that @mention the user in the `chats` most recently active conversations since `since`."""
+    start = instant(since) or datetime.now(UTC)
+    me, rows = t.sk.get("me"), []
+    for x in list_chats(t, chats):
+        if before(x["last"], start):
+            continue
+        try:
+            for raw in islice(t.pages(x["id"], since), SEARCH_DEPTH):
+                m = simplify_msg(raw, me, x["id"])
+                if m["mentionsMe"] and not m["mine"] and chatty(m):
+                    row = {"kind": "mention", "chat": x["title"], "chatId": x["id"]}
+                    row |= {k: m[k] for k in ("id", "from", "created", "link")}
+                    rows.append(row | {"text": snippet(m["text"], "")})
+        except CotillaError as e:
+            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
+    return rows
+
+
+def op_mentions(days: int = 7, chats: int = 50, limit: int = 30) -> dict:
+    """Who mentioned the user (and, from the feed, who replied or reacted), newest first.
+
+    {"mentions", "source", "truncated", "skipped"}. With COTILLA_EXPERIMENTAL the rows come from the
+    activity feed (`source` "feed"); without it, or when the feed cannot be read, from a scan of the
+    `chats` most recently active conversations for messages that @mention the user (`source` "scan").
+    Each row is {kind, chat, chatId, id, from, created, text, link}; `text` is the start of the message.
+    """
+    if limit < 1:
+        raise CotillaError("limit must be at least 1")
+    t = Teams()
+    since = ago(days)
+    skipped: list[dict] = []
+    rows, source = None, "scan"
+    if config.EXPERIMENTAL:
+        try:
+            rows, source = feed_mentions(t, since), "feed"
+        except CotillaError as e:
+            skipped.append({"chatId": FEED, "chat": "activity feed", "error": str(e)})
+    if rows is None:
+        rows = scan_mentions(t, since, chats, skipped)
+    start = instant(since) or datetime.now(UTC)
+    rows = [r for _, r in newest(rows, start)]
+    return {"mentions": rows[:limit], "source": source, "truncated": len(rows) > limit, "skipped": skipped}
 
 
 def op_sections(name: str | None = None, with_chats: bool = False) -> list[dict]:

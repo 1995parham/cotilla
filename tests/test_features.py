@@ -1,12 +1,16 @@
 """The features for the daily triage: one message by id or link, catch-up, mentions, read marks,
 edit and delete, and thread replies. Routes nobody has checked live run only with COTILLA_EXPERIMENTAL."""
 
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
 import pytest
 from conftest import CHAT, ME, RecordingTeams
 
 from cotilla import ops
 from cotilla.errors import CotillaError
-from cotilla.text import message_link
+from cotilla.text import message_link, utc
 
 PROD = "19:alerts-prod@thread.v2"
 MSGS = f"{CHAT}/v1/users/ME/conversations/19%3Aalerts-prod%40thread.v2/messages"
@@ -24,6 +28,16 @@ def raw(mid: str, text: str = "hi", sender: str = ADA, at: str = "2026-11-22T10:
         "content": text,
         **extra,
     }
+
+
+def hours_ago(n: float) -> str:
+    return utc(datetime.now(UTC) - timedelta(hours=n))
+
+
+def conversation(cid: str, topic: str, age: float = 1, **last) -> dict:
+    """A conversation whose last message, from Ada, came `age` hours ago."""
+    message = raw("last", at=hours_ago(age)) | last
+    return {"id": cid, "threadProperties": {"topic": topic}, "lastMessage": message}
 
 
 def use(monkeypatch, conversations: list[dict] | None = None, messages: dict | None = None) -> RecordingTeams:
@@ -145,3 +159,127 @@ def test_get_bounds_the_context(context):
 def test_get_needs_a_message_id_or_a_link():
     with pytest.raises(CotillaError, match="give a message id"):
         ops.op_get(PROD)
+
+
+# mentions
+
+FIXTURES = Path(__file__).parent / "fixtures"
+FEED = f"{CHAT}/v1/users/ME/conversations/48%3Anotifications/messages"
+
+
+@pytest.mark.usefixtures("experimental")
+def test_mentions_read_the_activity_feed(teams, http, monkeypatch):
+    monkeypatch.setattr(ops, "Teams", lambda: teams)
+    http.get(FEED, json=json.loads((FIXTURES / "notifications.json").read_text()))
+    r = ops.op_mentions(days=36500)
+    assert r["source"] == "feed"
+    assert r["skipped"] == []
+    assert r["truncated"] is False
+    assert r["mentions"] == [
+        {
+            "kind": "mention",
+            "chat": "General",
+            "chatId": "19:general@thread.tacv2",
+            "id": "1700000000500",
+            "from": "Ada Example",
+            "created": "2026-11-30T10:05:00.000Z",
+            "text": "Me can you look at node-1?",
+            "link": message_link("19:general@thread.tacv2", "1700000000500", parent="1700000000000"),
+        },
+        {
+            "kind": "reactionInChat",
+            "chat": None,
+            "chatId": PROD,
+            "id": "1700000000004",
+            "from": "Bo Example",
+            "created": "2026-11-30T09:00:00.000Z",
+            "text": "disk full",
+            "link": message_link(PROD, "1700000000004"),
+        },
+    ]
+
+
+def test_feed_row_skips_what_is_not_an_activity():
+    assert ops.feed_row({"properties": {"activity": 3}}) is None
+    assert ops.feed_row({"properties": {"activity": {"activityType": "mention"}}}) is None
+
+
+def mentioning(mid: str, who: str, age: float) -> dict:
+    mentions = json.dumps([{"mri": who, "displayName": "x", "mentionType": "person"}])
+    return raw(mid, f"<p>x</p>{mid}", at=hours_ago(age), properties={"mentions": mentions})
+
+
+def scan_fixture(monkeypatch) -> RecordingTeams:
+    return use(
+        monkeypatch,
+        conversations=[conversation(PROD, "alerts-prod", 1), conversation("19:old@thread.v2", "old", 24 * 30)],
+        messages={
+            PROD: [
+                mentioning("1", ME, 3),
+                mentioning("2", ADA, 2),
+                raw("3", at=hours_ago(1.5)),
+                mentioning("4", ME, 1),
+            ],
+            "19:old@thread.v2": [mentioning("9", ME, 24 * 30)],
+        },
+    )
+
+
+def test_mentions_scan_the_chats_without_the_flag(monkeypatch):
+    fake = scan_fixture(monkeypatch)
+    r = ops.op_mentions()
+    assert r["source"] == "scan"
+    assert [(m["kind"], m["chat"], m["id"]) for m in r["mentions"]] == [
+        ("mention", "alerts-prod", "4"),
+        ("mention", "alerts-prod", "1"),
+    ]
+    assert r["mentions"][0]["link"] == message_link(PROD, "4")
+    assert fake.read_messages == 4  # the chat quiet for a month is not read
+
+
+def test_mentions_cap_at_the_limit(monkeypatch):
+    scan_fixture(monkeypatch)
+    r = ops.op_mentions(limit=1)
+    assert [m["id"] for m in r["mentions"]] == ["4"]
+    assert r["truncated"] is True
+
+
+def test_my_own_mention_of_myself_is_left_out(monkeypatch):
+    use(
+        monkeypatch,
+        conversations=[conversation(PROD, "alerts-prod", 1)],
+        messages={PROD: [{**mentioning("1", ME, 1), "from": f"{CHAT}/v1/users/ME/contacts/{ME}"}]},
+    )
+    assert ops.op_mentions()["mentions"] == []
+
+
+@pytest.mark.usefixtures("experimental")
+def test_mentions_fall_back_to_the_scan_when_the_feed_fails(monkeypatch):
+    fake = scan_fixture(monkeypatch)
+    real_pages = fake.pages
+
+    def pages(conv, since):
+        if conv == ops.FEED:
+            raise CotillaError("chatsvc GET … -> HTTP 403")
+        return real_pages(conv, since)
+
+    monkeypatch.setattr(fake, "pages", pages)
+    r = ops.op_mentions()
+    assert r["source"] == "scan"
+    assert [m["id"] for m in r["mentions"]] == ["4", "1"]
+    assert r["skipped"] == [{"chatId": ops.FEED, "chat": "activity feed", "error": "chatsvc GET … -> HTTP 403"}]
+
+
+def test_mentions_name_a_chat_they_could_not_read(monkeypatch):
+    fake = scan_fixture(monkeypatch)
+
+    def pages(*_args):
+        raise CotillaError("HTTP 403")
+
+    monkeypatch.setattr(fake, "pages", pages)
+    assert ops.op_mentions()["skipped"] == [{"chatId": PROD, "chat": "alerts-prod", "error": "HTTP 403"}]
+
+
+def test_mentions_need_a_limit_of_one():
+    with pytest.raises(CotillaError, match="limit must be at least 1"):
+        ops.op_mentions(limit=0)
