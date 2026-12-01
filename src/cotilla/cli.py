@@ -217,7 +217,7 @@ def run(args: argparse.Namespace) -> None:
     COMMANDS[args.cmd](args)
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaration per command, kept flat
     p = argparse.ArgumentParser(prog="cotilla", description=(cotilla.__doc__ or "").splitlines()[0])
     p.add_argument("--version", action="version", version=f"cotilla {cotilla.__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)

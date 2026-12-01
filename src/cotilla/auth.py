@@ -113,7 +113,7 @@ def login() -> str:
     flow = app.initiate_device_flow(scopes=[SKYPE_SCOPE])
     if "user_code" not in flow:
         raise CotillaError(f"device flow failed: {json.dumps(flow)}")
-    print(flow["message"], flush=True)
+    print(flow["message"], flush=True)  # noqa: T201 - the device code the user types in the browser
     result = app.acquire_token_by_device_flow(flow)
     _save(cache)
     if "access_token" not in result:

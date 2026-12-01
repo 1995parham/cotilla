@@ -75,7 +75,44 @@ target-version = "py312"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4"]
+select = [
+    "A",
+    "ARG",
+    "B",
+    "BLE",
+    "C4",
+    "C90",
+    "DTZ",
+    "E",
+    "ERA",
+    "F",
+    "FURB",
+    "I",
+    "LOG",
+    "N",
+    "PERF",
+    "PIE",
+    "PL",
+    "PT",
+    "PTH",
+    "RET",
+    "RUF",
+    "S",
+    "SIM",
+    "T20",
+    "TC",
+    "UP",
+    "W",
+]
+ignore = ["PLR0913", "PLR0917", "PLR2004", "S101"]
+allowed-confusables = ["×"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/cotilla/cli.py" = ["T201"]
+"tests/**" = ["ARG002", "PLR", "S"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
 
 [tool.ty.environment]
 python-version = "3.12"

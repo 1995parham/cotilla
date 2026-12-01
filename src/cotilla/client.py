@@ -90,7 +90,7 @@ class Teams:
             "content": content,
             "messagetype": "RichText/Html",
             "contenttype": "text",
-            "clientmessageid": str(random.randrange(10**18, 10**19)),
+            "clientmessageid": str(random.randrange(10**18, 10**19)),  # noqa: S311 - a message id, not a secret
             "imdisplayname": self.sk.get("name") or "",
             "properties": props,
         }
