@@ -212,3 +212,41 @@ def test_show_channel_refuses_what_is_not_a_channel(hidden):
     with pytest.raises(CotillaError, match="is not a channel of any of your teams"):
         ops.op_show_channel(["19:prod@thread.v2"], yes=True)
     assert hidden.calls == []
+
+
+@pytest.fixture
+def uploads(tmp_path):
+    folder = tmp_path / "uploads"
+    folder.mkdir()
+    (folder / "graph.png").write_bytes(png())
+    return folder
+
+
+def test_upload_inside_dir_by_relative_path(chats, uploads):
+    r = ops.op_send("alerts-prod", "hi", images=["graph.png"], upload_dir=uploads)
+    assert r["images"][0]["width"] == 800
+    assert chats.calls == []
+
+
+def test_upload_outside_dir_refused(chats, uploads, image):
+    for path in (image, "../graph.png", str(uploads / ".." / Path(image).name)):
+        with pytest.raises(CotillaError, match="an image must come from"):
+            ops.op_send("alerts-prod", "hi", images=[path], upload_dir=uploads)
+    assert chats.calls == []
+
+
+def test_upload_symlink_out_of_dir_refused(chats, uploads, image):
+    (uploads / "link.png").symlink_to(image)
+    with pytest.raises(CotillaError, match="an image must come from"):
+        ops.op_picture("alerts-prod", "link.png", upload_dir=uploads)
+    assert chats.calls == []
+
+
+@pytest.mark.usefixtures("chats")
+def test_upload_outside_dir_says_the_same_whether_it_exists(uploads, tmp_path):
+    errors = []
+    for path in (str(tmp_path / "missing.png"), str(tmp_path / "graph.png")):
+        with pytest.raises(CotillaError) as e:
+            ops.op_send("alerts-prod", "hi", images=[path], upload_dir=uploads)
+        errors.append(str(e.value).split(":", 1)[1])
+    assert errors[0] == errors[1]

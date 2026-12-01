@@ -8,9 +8,11 @@ the SDK keeps on the server.
 
 import functools
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import cotilla
+from cotilla import config
 from cotilla.errors import CotillaError
 from cotilla.ops import (
     op_broadcast,
@@ -124,6 +126,13 @@ async def _approve(ctx: "Context", question: str, preview: dict, confirm: str | 
     return confirm
 
 
+def _upload_dir(images: list[str]) -> Path | None:
+    """The folder MCP images must come from, COTILLA_UPLOAD_DIR; without it, images are refused."""
+    if images and config.UPLOAD_DIR is None:
+        raise CotillaError("images over MCP are off: set COTILLA_UPLOAD_DIR to the folder they may come from")
+    return config.UPLOAD_DIR
+
+
 def _shown(title: str | None, cid: str) -> str:
     return f"{title} ({cid})" if title and title != cid else cid
 
@@ -207,14 +216,16 @@ def _add_writes(server: "MCPServer") -> None:
         confirm: str | None = None,
     ) -> dict:
         """Send markdown as the user. A dry run unless yes is true: show the user the preview, and pass its
-        `confirm` back with yes once they agree. images: local PNG or JPEG files, shown inline below the text."""
-        r = await _off_loop(op_send, chat, text, False, thread=thread, images=images)
+        `confirm` back with yes once they agree. images: PNG or JPEG files from the folder COTILLA_UPLOAD_DIR
+        names (images are refused without it), shown inline below the text."""
+        root = _upload_dir(images or [])
+        r = await _off_loop(op_send, chat, text, False, thread=thread, images=images, upload_dir=root)
         if not yes:
             return r
         pics = "".join(f"\n  image: {x['path']}" for x in r["images"])
         question = f"Send this as you to {_shown(r['title'], r['to'])}?\n\n{text}{pics}"
         token = await _approve(ctx, question, r, confirm)
-        return await _off_loop(op_send, chat, text, True, thread=thread, images=images, confirm=token)
+        return await _off_loop(op_send, chat, text, True, thread=thread, images=images, confirm=token, upload_dir=root)
 
     @server.tool(annotations=ow)
     @_surface_async
@@ -256,14 +267,15 @@ def _add_writes(server: "MCPServer") -> None:
     @server.tool(annotations=ow)
     @_surface_async
     async def picture(chat: str, file: str, ctx: Context, yes: bool = False, confirm: str | None = None) -> dict:
-        """Set a group chat's picture from a PNG or JPEG; the user must be its admin. Everyone in the chat
-        sees it: a dry run unless yes is true; pass the preview's `confirm` back with yes."""
-        r = await _off_loop(op_picture, chat, file, False)
+        """Set a group chat's picture from a PNG or JPEG in COTILLA_UPLOAD_DIR; the user must be its admin.
+        Everyone in the chat sees it: a dry run unless yes is true; pass the preview's `confirm` back with yes."""
+        root = _upload_dir([file])
+        r = await _off_loop(op_picture, chat, file, False, upload_dir=root)
         if not yes:
             return r
         question = f"Set the picture of {_shown(r['title'], r['chat'])} to {file}?"
         token = await _approve(ctx, question, r, confirm)
-        return await _off_loop(op_picture, chat, file, True, confirm=token)
+        return await _off_loop(op_picture, chat, file, True, confirm=token, upload_dir=root)
 
     @server.tool(annotations=ow)
     @_surface_async

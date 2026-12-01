@@ -169,8 +169,9 @@ def test_every_write_needs_the_token(chats, name, arguments):
 
 
 @pytest.fixture
-def world(chats, tmp_path):
-    """A chat, a channel, a broadcast group and a picture to set."""
+def world(chats, tmp_path, monkeypatch):
+    """A chat, a channel, a broadcast group and a picture to set, in the upload folder."""
+    monkeypatch.setattr(config, "UPLOAD_DIR", tmp_path)
     chats._channels = {PROD: {"team": "t", "teamName": "Acme", "channel": "General", "tenant": "x"}}
     config.GROUPS.parent.mkdir(parents=True, exist_ok=True)
     config.GROUPS.write_text(json.dumps({"on-call": ["alerts-prod", "gone"]}))
@@ -212,3 +213,12 @@ def test_the_context_stays_out_of_the_schema():
     assert set(tools["send"].input_schema["properties"]) == {"chat", "text", "yes", "thread", "images", "confirm"}
     assert tools["send"].input_schema["required"] == ["chat", "text"]
     assert (tools["send"].description or "").startswith("Send markdown as the user.")
+
+
+@pytest.mark.usefixtures("chats")
+def test_images_are_off_without_an_upload_dir(tmp_path):
+    image = tmp_path / "secret.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 8, 8))
+    result = call("send", {"chat": "alerts-prod", "text": "hi", "images": [str(image)]})
+    assert result.is_error
+    assert "set COTILLA_UPLOAD_DIR" in text(result)

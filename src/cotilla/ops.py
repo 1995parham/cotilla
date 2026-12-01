@@ -41,17 +41,23 @@ MAX_IMAGE = 10 * 2**20  # bytes: a larger image is refused before it is read
 IMAGE_HEAD = 2**20  # what a dry run reads of an image to learn its type and size
 
 
-def load_image(path: str, whole: bool = True) -> tuple[bytes, str]:
+def load_image(path: str, whole: bool = True, root: Path | None = None) -> tuple[bytes, str]:
     """The bytes of a local image (only its first IMAGE_HEAD bytes when not `whole`), and its print.
 
     The print, the file's size and a hash of its head, is the same whether the file was read whole
     or not, so a dry run and its confirmed call agree on it.
 
     The file is checked before it is read: it must be a regular file of at most MAX_IMAGE bytes,
-    and an OSError becomes a CotillaError that does not say why.
+    and an OSError becomes a CotillaError that does not say why. With `root`, the file must also
+    lie under that folder once symlinks are followed, and a relative path is taken from it.
     """
     p = Path(path).expanduser()
     try:
+        if root is not None:
+            base = root.expanduser().resolve()
+            p = (base / p).resolve()
+            if not p.is_relative_to(base):
+                raise CotillaError(f"{path}: an image must come from {root}")
         st = p.stat()
         if not stat.S_ISREG(st.st_mode):
             raise CotillaError(f"{path} is not a regular file")
@@ -209,15 +215,17 @@ def op_send(
     thread: str | None = None,
     images: list[str] | None = None,
     confirm: str | None = None,
+    upload_dir: Path | None = None,
 ) -> dict:
     """Send text, and PNG or JPEG files shown inline below it (read whole and uploaded only when yes).
 
     The dry run returns the target, its title and kind, and a `confirm` token; a confirmed call that
-    passes `confirm` is refused when its target or content no longer matches that preview.
+    passes `confirm` is refused when its target or content no longer matches that preview. With
+    `upload_dir`, every image must come from that folder.
     """
     pics: list[tuple[str, bytes, str, str, int, int]] = []
     for p in images or []:
-        data, mark = load_image(p, whole=yes)
+        data, mark = load_image(p, whole=yes, root=upload_dir)
         pics.append((p, data, mark, *image_info(data)))
     t = Teams()
     x = target_of(t, chat)
@@ -283,10 +291,12 @@ def op_open_chat(user: str, yes: bool = False, confirm: str | None = None) -> di
     return {"dryRun": False, "user": mri, "id": Teams().create_chat(mri)}
 
 
-def op_picture(chat: str, file: str, yes: bool = False, confirm: str | None = None) -> dict:
+def op_picture(
+    chat: str, file: str, yes: bool = False, confirm: str | None = None, upload_dir: Path | None = None
+) -> dict:
     """Set a group chat's picture (the user must be its admin). Everyone sees it: a dry run unless yes;
     see op_send."""
-    data, mark = load_image(file, whole=yes)
+    data, mark = load_image(file, whole=yes, root=upload_dir)
     ctype, w, h = image_info(data)
     t = Teams()
     x = target_of(t, chat)

@@ -1,13 +1,14 @@
 """The MCP surface as a client sees it: a CotillaError reaches the model with its text."""
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 
-from cotilla import auth, ops, server
+from cotilla import auth, config, ops, server
 from cotilla.errors import CotillaError
 
 
@@ -81,6 +82,7 @@ def test_request_exception_becomes_tool_error():
     assert "GET emea.ng.msg.teams.microsoft.com: ConnectionError" in text(result)
 
 
+UPLOADS = Path("/uploads")
 TOOL_CALLS = {
     "whoami": ({}, ()),
     "chats": ({"unread": True, "kind": "group", "query": "alerts", "limit": 5}, (True, "group", "alerts", 5)),
@@ -89,10 +91,10 @@ TOOL_CALLS = {
     "search": ({"query": "disk"}, ("disk", 14, 50)),
     "sections": ({"with_chats": True}, (None, True)),
     "channels": ({"team": "Acme"}, ("Acme",)),
-    "send": ({"chat": "alerts-prod", "text": "hi"}, ("alerts-prod", "hi", False, None, None)),
+    "send": ({"chat": "alerts-prod", "text": "hi"}, ("alerts-prod", "hi", False, None, None, UPLOADS)),
     "react": ({"chat": "alerts-prod", "message": "1"}, ("alerts-prod", "1", "like", False, False)),
     "open_chat": ({"user": "8:orgid:x"}, ("8:orgid:x", False)),
-    "picture": ({"chat": "alerts-prod", "file": "a.png"}, ("alerts-prod", "a.png", False)),
+    "picture": ({"chat": "alerts-prod", "file": "a.png"}, ("alerts-prod", "a.png", False, UPLOADS)),
     "groups": ({}, ()),
     "broadcast": ({"group": "on-call", "text": "hi"}, ("on-call", "hi", False, None)),
     "read": ({"chats": ["x"]}, (["x"],)),
@@ -121,6 +123,7 @@ def test_every_tool_passes_its_arguments_to_its_operation(monkeypatch, name):
         return RETURNS.get(name, [])
 
     monkeypatch.setattr(server, f"op_{name}", op)
+    monkeypatch.setattr(config, "UPLOAD_DIR", UPLOADS)
     result = call(name, arguments)
     assert not result.is_error, text(result)
     assert seen == [expected]

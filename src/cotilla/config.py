@@ -6,6 +6,8 @@
     COTILLA_ALIASES  JSON map of short names to conversation ids (default ~/.config/cotilla/aliases.json)
     COTILLA_GROUPS   JSON map of group names to lists of chats, for broadcast (default ~/.config/cotilla/groups.json)
     COTILLA_TENANT   tenant id or domain to sign in to (default "organizations")
+    COTILLA_UPLOAD_DIR  the folder the MCP server may send images from (default: none, so no images
+                     over MCP); the command line takes images from anywhere
 
 The short-lived skype token is cached under XDG_STATE_HOME, in a file of its own per login (see
 `skype_path`), so two servers signed in to different accounts never overwrite each other's. Other
@@ -31,6 +33,7 @@ TOKEN = Path(
 ALIASES = Path(os.environ.get("COTILLA_ALIASES", CONFIG / "aliases.json")).expanduser()
 GROUPS = Path(os.environ.get("COTILLA_GROUPS", CONFIG / "groups.json")).expanduser()
 TENANT = os.environ.get("COTILLA_TENANT", "organizations")
+UPLOAD_DIR = Path(os.environ["COTILLA_UPLOAD_DIR"]).expanduser() if os.environ.get("COTILLA_UPLOAD_DIR") else None
 
 
 def skype_path(token: Path, profile: str = "") -> Path:
