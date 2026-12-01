@@ -4,7 +4,7 @@ import hashlib
 import json
 import stat
 import time
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -15,10 +15,12 @@ from cotilla.client import Teams
 from cotilla.config import load_aliases, load_groups
 from cotilla.errors import CotillaError
 from cotilla.text import (
+    before,
     body_html,
     chatty,
     image_info,
     img_tag,
+    instant,
     kind,
     member_names,
     move_actions,
@@ -28,6 +30,7 @@ from cotilla.text import (
     simplify_msg,
     summarise,
     thread_id,
+    utc,
     waiting_from,
 )
 
@@ -139,6 +142,11 @@ def resolve(t: Teams, ref: str, write: bool = False) -> str:
     return find_chat(t, ref, write)["id"]
 
 
+def ago(days: float) -> str:
+    """The time `days` before now, as the chat service writes it (UTC, with a Z)."""
+    return utc(datetime.now(UTC) - timedelta(days=days))
+
+
 def op_whoami() -> dict:
     return {k: skype().get(k) for k in ("name", "upn", "me", "chat")}
 
@@ -161,6 +169,10 @@ def op_history(
 
     A deleted message is left out, or kept as "[deleted]" with `include_deleted`.
     """
+    try:
+        since = utc(start) if (start := instant(since)) else None
+    except ValueError:
+        raise CotillaError(f"since {since!r} is not an ISO date or time, such as 2026-10-01") from None
     t = Teams()
     cid = resolve(t, chat)
     msgs = [simplify_msg(m, t.sk.get("me")) for m in t.messages(thread_id(cid, thread), limit, since)]
@@ -169,8 +181,7 @@ def op_history(
 
 def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:
     t = Teams()
-    since = datetime.fromtimestamp(time.time() - days * 86400).astimezone().isoformat()
-    return waiting_from(list_chats(t, 400), since, ignore)
+    return waiting_from(list_chats(t, 400), ago(days), ignore)
 
 
 def op_search(query: str, days: int = 14, chats: int = 50) -> dict:
@@ -180,10 +191,11 @@ def op_search(query: str, days: int = 14, chats: int = 50) -> dict:
     user left or one still throttled after the retries, is skipped and named, and the others are kept.
     """
     t = Teams()
-    since = datetime.fromtimestamp(time.time() - days * 86400).astimezone().isoformat()
+    since = ago(days)
+    start = instant(since) or datetime.now(UTC)
     q, hits, skipped = query.casefold(), [], []
     for x in list_chats(t, chats):
-        if (x["last"] or "") < since:
+        if before(x["last"], start):
             continue
         try:
             messages = t.messages(x["id"], 1000, since)
@@ -194,7 +206,7 @@ def op_search(query: str, days: int = 14, chats: int = 50) -> dict:
             s = simplify_msg(m, t.sk.get("me"))
             if chatty(s) and q in (s["text"] or "").casefold():
                 hits.append({"chat": x["title"], "chatId": x["id"], **s})
-    return {"hits": sorted(hits, key=lambda h: h["created"] or ""), "skipped": skipped}
+    return {"hits": sorted(hits, key=lambda h: instant(h["created"]) or start), "skipped": skipped}
 
 
 def op_sections(name: str | None = None, with_chats: bool = False) -> list[dict]:

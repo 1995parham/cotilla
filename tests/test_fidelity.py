@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from conftest import ME, RecordingTeams
@@ -10,6 +11,7 @@ from mcp import Client
 from mcp.types import TextContent
 
 from cotilla import cli, ops, server, text
+from cotilla.errors import CotillaError
 
 HALF = "\ud83d"  # the first half of an emoji, which json.loads keeps from "\\ud83d"
 CHAT = "19:alerts-prod@thread.v2"
@@ -232,3 +234,49 @@ def test_html_help_says_unsanitised(command, capsys):
     with pytest.raises(SystemExit):
         cli.main([command, "--help"])
     assert "unsanitised" in capsys.readouterr().out
+
+
+def row(cid: str, last: str) -> dict:
+    return {"id": cid, "kind": "group", "last": last, "lastMine": False, "lastFrom": "Ada"}
+
+
+def test_waiting_from_compares_instants_not_strings():
+    """01:30Z is after 02:18+01:00 (01:18Z), though it sorts before it as text."""
+    chats = [row("19:a@thread.v2", "2026-12-01T01:30:00.000Z"), row("19:b@thread.v2", "2026-12-01T01:10:00.000Z")]
+    assert [x["id"] for x in text.waiting_from(chats, "2026-12-01T02:18:00+01:00")] == ["19:a@thread.v2"]
+
+
+def test_waiting_from_sorts_by_instant():
+    chats = [row("19:a@thread.v2", "2026-12-01T09:00:00+01:00"), row("19:b@thread.v2", "2026-12-01T08:30:00.000Z")]
+    assert [x["id"] for x in text.waiting_from(chats, "2026-11-30")] == ["19:a@thread.v2", "19:b@thread.v2"]
+
+
+def test_utc_writes_the_chat_service_form():
+    when = datetime(2026, 12, 1, 2, 18, 5, 123456, tzinfo=timezone(timedelta(hours=1)))
+    assert text.utc(when) == "2026-12-01T01:18:05.123Z"
+
+
+def test_ago_is_utc():
+    since = ops.ago(1)
+    assert since.endswith("Z")
+    assert abs(datetime.fromisoformat(since) - (datetime.now(UTC) - timedelta(days=1))) < timedelta(seconds=5)
+
+
+@pytest.mark.usefixtures("chat")
+@pytest.mark.parametrize("since", ["yesterday", "2026-13-01", "1/12/2026"])
+def test_history_rejects_bad_since(since):
+    with pytest.raises(CotillaError, match="not an ISO date or time"):
+        ops.op_history(CHAT, since=since)
+
+
+def test_history_since_is_sent_in_utc(monkeypatch):
+    seen = []
+
+    class Spy(RecordingTeams):
+        def messages(self, conv, limit, since):
+            seen.append(since)
+            return []
+
+    monkeypatch.setattr(ops, "Teams", Spy)
+    ops.op_history(CHAT, since="2026-11-30T11:03:00+01:00")
+    assert seen == ["2026-11-30T10:03:00.000Z"]

@@ -250,6 +250,13 @@ def test_messages_stop_at_since(teams):
     assert [m["content"] for m in got] == ["<p>message 3</p>", "<p>message 4</p>", "<p>message 5</p>"]
 
 
+@pytest.mark.usefixtures("two_pages_of_messages")
+def test_messages_since_uses_instants(teams):
+    """11:03+01:00 is 10:03Z: as text it sorts after every message, as an instant it does not."""
+    got = teams.messages("19:alerts-prod@thread.v2", 50, "2026-11-30T11:03:00+01:00")
+    assert [m["content"] for m in got] == ["<p>message 3</p>", "<p>message 4</p>", "<p>message 5</p>"]
+
+
 def test_messages_stop_at_the_limit(teams, two_pages_of_messages):
     _, second = two_pages_of_messages
     got = teams.messages("19:alerts-prod@thread.v2", 2, None)

@@ -12,6 +12,7 @@ import requests
 from cotilla import config
 from cotilla.auth import CSA_SCOPE, UIS_SCOPE, skype, token
 from cotilla.errors import CotillaError, network
+from cotilla.text import before, instant
 
 # How the chat service is retried: a throttled (429) or unavailable (503) answer up to THROTTLED times,
 # waiting what Retry-After asks for, at most MAX_WAIT seconds; any other 5xx or a timeout once, and
@@ -141,6 +142,9 @@ class Teams:
         return out[:limit]
 
     def messages(self, conv: str, limit: int, since: str | None) -> list[dict]:
+        """The last `limit` messages of a conversation, oldest first; with `since` (an ISO time), only
+        the ones that arrived at or after it, compared as instants."""
+        start = instant(since)
         out: list[dict] = []
         url: str | None = f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages"
         params: dict | None = {"view": "msnp24Equivalent|supportsMessageProperties", "pageSize": 200, "startTime": 1}
@@ -150,7 +154,7 @@ class Teams:
             if not batch:
                 break
             for m in batch:
-                if since and (m.get("originalarrivaltime") or "") < since:
+                if start and before(m.get("originalarrivaltime"), start):
                     url = None
                     break
                 out.append(m)

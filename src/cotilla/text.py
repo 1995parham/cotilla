@@ -7,7 +7,7 @@ import base64
 import html
 import json
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import markdown
@@ -114,6 +114,25 @@ def card_texts(content: str | None) -> list[str]:
 
     walk(card)
     return out
+
+
+def instant(ts: str | None) -> datetime | None:
+    """An ISO date or time as an aware UTC datetime; one without an offset is taken as local time.
+
+    None for an empty value; a ValueError for one that does not parse.
+    """
+    return datetime.fromisoformat(ts).astimezone(UTC) if ts else None
+
+
+def utc(dt: datetime) -> str:
+    """A time as the chat service writes it: UTC, to the millisecond, with a Z."""
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
+
+
+def before(ts: str | None, since: datetime) -> bool:
+    """Whether a chat service time comes before `since`; a missing time counts as before."""
+    t = instant(ts)
+    return t is None or t < since
 
 
 def when(ts: str | None) -> str:
@@ -365,21 +384,23 @@ def summarise(conv: dict, me: str | None, names: dict[str, str] | None = None) -
 
 
 def waiting_from(chats: list[dict], since: str, ignore: tuple[str, ...] = ()) -> list[dict]:
-    """Chats and groups where someone else wrote last since `since`, oldest first.
+    """Chats and groups where someone else wrote last since `since` (an ISO time), oldest first.
 
-    The user's own last message is known by its sender id (`lastMine`), not by a display name that
-    Teams may write differently; `ignore` leaves out other senders by name, such as bots.
+    Times are compared as instants, whatever their offsets. The user's own last message is known by
+    its sender id (`lastMine`), not by a display name that Teams may write differently; `ignore`
+    leaves out other senders by name, such as bots.
     """
+    start = instant(since) or datetime.min.replace(tzinfo=UTC)
     skip = {None, *ignore}
     out = [
         x
         for x in chats
         if x["kind"] in ("oneOnOne", "group")
-        and (x["last"] or "") >= since
+        and not before(x["last"], start)
         and not x["lastMine"]
         and x["lastFrom"] not in skip
     ]
-    return sorted(out, key=lambda x: x["last"] or "")
+    return sorted(out, key=lambda x: instant(x["last"]) or start)
 
 
 def move_actions(conv: str, target: str, current: list[str]) -> list[dict]:
