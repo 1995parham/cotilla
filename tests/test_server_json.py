@@ -61,3 +61,9 @@ def test_server_json_marks_no_setting_required():
 
 def test_server_json_repository_is_the_project():
     assert SERVER["repository"]["url"] == PYPROJECT["project"]["urls"]["Repository"]
+
+
+def test_readme_has_mcp_name():
+    """The registry proves the PyPI package is ours by this marker in its description, the README."""
+    readme = (ROOT / PYPROJECT["project"]["readme"]).read_text()
+    assert re.findall(r"<!-- mcp-name: (\S+) -->", readme) == [SERVER["name"]]

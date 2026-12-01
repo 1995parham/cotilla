@@ -1,5 +1,12 @@
 # cotilla
 
+[![CI](https://github.com/1995parham/cotilla/actions/workflows/ci.yml/badge.svg)](https://github.com/1995parham/cotilla/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/cotilla)](https://pypi.org/project/cotilla/)
+[![Python](https://img.shields.io/pypi/pyversions/cotilla)](https://pypi.org/project/cotilla/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+<!-- mcp-name: io.github.1995parham/cotilla -->
+
 A *cotilla* (Spanish) is the neighbour who knows everyone's business. This one knows yours in Microsoft Teams: who wrote to you and waits for an answer, which alerts fired, and what is still unread. It reads and sends as your own account (images inline, reactions too), keeps your sidebar sections in order, sets channel notifications, and serves all of it to an AI agent over [MCP](https://modelcontextprotocol.io).
 
 Microsoft Graph refuses the token of the Teams desktop client, and many tenants let only that client through device-code login. So cotilla speaks what the Teams client itself speaks: the chat service for conversations, the chat aggregator (CSA) for sections and the teams list, and the notification settings service (NSS) for channels, and the media store (AMS) for inline images and group pictures.
@@ -7,12 +14,28 @@ Microsoft Graph refuses the token of the Teams desktop client, and many tenants 
 > [!warning]
 > These are the endpoints of the Teams web client, not a published API, and they can change without notice. Use cotilla on your own account only, and read your organisation's rules first.
 
-## Running
+## Install
 
-cotilla is a Python package that installs a `cotilla` command (`python -m cotilla` works too). Install it with [uv](https://docs.astral.sh/uv/), or run it from a clone with `uv run cotilla`:
+cotilla is a Python package for Python 3.12 or later, and it installs a `cotilla` command (`python -m cotilla` works too). Run it without installing it, with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv tool install git+https://github.com/1995parham/cotilla
+uvx cotilla login                                 # device code; sign in at microsoft.com/devicelogin
+uvx cotilla chats --unread
+```
+
+Or install it once, and the `cotilla` command stays on your `PATH`:
+
+```bash
+uv tool install cotilla                           # or: pipx install cotilla
+pip install cotilla                               # into the active virtual environment
+uv tool install git+https://github.com/1995parham/cotilla   # the latest commit on main
+```
+
+`cotilla login` signs you in once with a device code, and every later command and the MCP server use that login until you run `cotilla logout`. To work on cotilla itself, clone it and run `uv run cotilla`; [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+
+## Running
+
+```bash
 cotilla login                                     # device code; sign in at microsoft.com/devicelogin
 cotilla catchup                                   # what is new in each unread chat
 cotilla mentions                                  # who mentioned you
