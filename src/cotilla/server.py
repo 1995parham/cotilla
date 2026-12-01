@@ -7,8 +7,8 @@ the SDK keeps on the server.
 """
 
 import functools
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Any
 
 import cotilla
 from cotilla.errors import CotillaError
@@ -33,19 +33,22 @@ from cotilla.ops import (
 )
 
 if TYPE_CHECKING:
-    from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver import Context, MCPServer
 
 INSTRUCTIONS = """\
 These tools act on the user's own Microsoft Teams account: what they send appears as the user.
 
-- `send`, `broadcast`, `react` and `picture` are DRY RUNS unless `yes` is true. Show the user
-  the recipient and the exact text (or the message and the reaction) from the preview, and call
-  again with `yes: true` only after they agree.
+- `send`, `broadcast`, `react`, `picture`, `open_chat` and `show_channel` are DRY RUNS unless
+  `yes` is true. Show the user the recipient and the exact text (or the message and the
+  reaction) from the preview, and call again with `yes: true` and the preview's `confirm` token
+  only after they agree. The call is refused when the target or the text changed since the
+  preview. A client that can show a form asks the user itself before the write goes out.
 - `react` takes a message id from `history`; `history` lists each message's reactions.
 - `open_chat` makes the one-on-one chat with a person (object id or MRI) that `send` then uses;
-  `show_channel` joins channels the team list hides. Both are dry runs unless `yes` is true.
-- `chat` takes a conversation id, an alias or a part of a title. If a title matches several
-  chats the call fails with the candidates: ask which one; never guess a recipient.
+  `show_channel` joins channels the team list hides.
+- `chat` takes a conversation id, an alias or a title. Reads take a part of a title; writes
+  take only the whole title. If a title matches several chats the call fails with the
+  candidates: ask which one; never guess a recipient.
 - Start with `waiting` (who wrote last and may wait for an answer), `chats` with `unread`, or
   `sections`. Read a conversation with `history`; Workflows alert cards come back as text.
 - `section` and `notify` change only the user's own sidebar and notifications; `show_channel`
@@ -67,13 +70,69 @@ def _surface[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
     return tool
 
 
-def build_server() -> "MCPServer":  # noqa: C901 - one nested function per tool
-    from mcp.server.mcpserver import MCPServer  # noqa: PLC0415 - imported only when the server runs
-    from mcp.types import ToolAnnotations  # noqa: PLC0415
+def _surface_async[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+    """`_surface` for a tool that is a coroutine."""
+    from mcp.server.mcpserver.exceptions import ToolError  # noqa: PLC0415 - imported only when the server runs
 
-    server = MCPServer(name="cotilla", version=cotilla.__version__, instructions=INSTRUCTIONS)
+    @functools.wraps(fn)
+    async def tool(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return await fn(*args, **kwargs)
+        except CotillaError as e:
+            raise ToolError(str(e)) from e
+
+    return tool
+
+
+async def _off_loop[R](fn: Callable[..., R], *args: Any, **kwargs: Any) -> R:
+    """Run a blocking operation in a worker thread, as the SDK runs a plain tool."""
+    import anyio.to_thread  # noqa: PLC0415 - imported only when the server runs
+
+    return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
+
+
+def _can_elicit(ctx: "Context") -> bool:
+    """Whether the client can show the user a form now: it declares elicitation and can be asked mid-call."""
+    from mcp.types import ClientCapabilities, ElicitationCapability  # noqa: PLC0415
+
+    session = ctx.session
+    wanted = ClientCapabilities(elicitation=ElicitationCapability())
+    return session.can_send_request and session.check_client_capability(wanted)
+
+
+async def _approve(ctx: "Context", question: str, preview: dict, confirm: str | None) -> str:
+    """The confirm token a write may go ahead with, once the user approved `preview`; else a CotillaError.
+
+    When the client can elicit, the server asks the user itself, and only an accept goes ahead.
+    Otherwise the call must carry the `confirm` token of the dry run the user was shown; the
+    operation then refuses it when the target or the content changed since.
+    """
+    from pydantic import BaseModel  # noqa: PLC0415 - imported only when the server runs
+
+    class Approval(BaseModel):
+        """Nothing to fill in: the user accepts or declines."""
+
+    if _can_elicit(ctx):
+        result = await ctx.elicit(question, Approval)
+        if result.action != "accept":
+            raise CotillaError(f"nothing was done: the user chose {result.action}")
+        return preview["confirm"]
+    if not confirm:
+        raise CotillaError(
+            "yes needs `confirm`: show the user the dry run, and pass its `confirm` token back once they agree"
+        )
+    return confirm
+
+
+def _shown(title: str | None, cid: str) -> str:
+    return f"{title} ({cid})" if title and title != cid else cid
+
+
+def _add_reads(server: "MCPServer") -> None:
+    """The tools that only read: annotated read-only."""
+    from mcp.types import ToolAnnotations  # noqa: PLC0415 - imported only when the server runs
+
     ro = ToolAnnotations(read_only_hint=True)
-    rw = ToolAnnotations(read_only_hint=False, destructive_hint=False)
 
     @server.tool(annotations=ro)
     @_surface
@@ -122,47 +181,125 @@ def build_server() -> "MCPServer":  # noqa: C901 - one nested function per tool
         """Every channel of the user's teams, also the hidden ones, with membership."""
         return op_channels(team)
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
-    @_surface
-    def send(
-        chat: str, text: str, yes: bool = False, thread: str | None = None, images: list[str] | None = None
-    ) -> dict:
-        """Send markdown as the user. A dry run unless yes is true: show the preview and get approval first.
-        images: local PNG or JPEG files, shown inline below the text."""
-        return op_send(chat, text, yes, thread=thread, images=images)
-
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
-    @_surface
-    def react(chat: str, message: str, emoji: str = "like", remove: bool = False, yes: bool = False) -> dict:
-        """React to a message (id from history) as the user, or take the reaction back with remove.
-        emoji: like, heart, laugh, surprised, sad, angry (or 👍 ❤️ 😆 😮 😢 😡). A dry run unless yes is true."""
-        return op_react(chat, message, emoji, remove, yes)
-
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
-    @_surface
-    def open_chat(user: str, yes: bool = False) -> dict:
-        """The one-on-one chat id with a person (Entra object id or 8:orgid: MRI), created when missing.
-        Sends nothing, but the person sees the new chat: a dry run unless yes is true."""
-        return op_open_chat(user, yes)
-
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
-    @_surface
-    def picture(chat: str, file: str, yes: bool = False) -> dict:
-        """Set a group chat's picture from a PNG or JPEG; the user must be its admin. A dry run unless yes."""
-        return op_picture(chat, file, yes)
-
     @server.tool(annotations=ro)
     @_surface
     def groups() -> dict[str, list[str]]:
         """The broadcast groups: each name with its chats and channels."""
         return op_groups()
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
-    @_surface
-    def broadcast(group: str, text: str, yes: bool = False, subject: str | None = None) -> dict:
+
+def _add_writes(server: "MCPServer") -> None:
+    """The tools that act as the user where other people see it: each a dry run unless approved."""
+    from mcp.server.mcpserver import Context  # noqa: PLC0415 - imported only when the server runs
+    from mcp.types import ToolAnnotations  # noqa: PLC0415 - imported only when the server runs
+
+    ow = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
+
+    @server.tool(annotations=ow)
+    @_surface_async
+    async def send(
+        chat: str,
+        text: str,
+        ctx: Context,
+        yes: bool = False,
+        thread: str | None = None,
+        images: list[str] | None = None,
+        confirm: str | None = None,
+    ) -> dict:
+        """Send markdown as the user. A dry run unless yes is true: show the user the preview, and pass its
+        `confirm` back with yes once they agree. images: local PNG or JPEG files, shown inline below the text."""
+        r = await _off_loop(op_send, chat, text, False, thread=thread, images=images)
+        if not yes:
+            return r
+        pics = "".join(f"\n  image: {x['path']}" for x in r["images"])
+        question = f"Send this as you to {_shown(r['title'], r['to'])}?\n\n{text}{pics}"
+        token = await _approve(ctx, question, r, confirm)
+        return await _off_loop(op_send, chat, text, True, thread=thread, images=images, confirm=token)
+
+    @server.tool(annotations=ow)
+    @_surface_async
+    async def react(
+        chat: str,
+        message: str,
+        ctx: Context,
+        emoji: str = "like",
+        remove: bool = False,
+        yes: bool = False,
+        confirm: str | None = None,
+    ) -> dict:
+        """React to a message (id from history) as the user, or take the reaction back with remove.
+        emoji: like, heart, laugh, surprised, sad, angry (or 👍 ❤️ 😆 😮 😢 😡). A dry run unless yes is true;
+        pass the preview's `confirm` back with yes."""
+        r = await _off_loop(op_react, chat, message, emoji, remove, False)
+        if not yes:
+            return r
+        verb = "Take back" if remove else "Add"
+        question = (
+            f"{verb} the reaction {r['reaction']} on this message by {r['from']} in "
+            f"{_shown(r['title'], r['chat'])}?\n\n{r['text']}"
+        )
+        token = await _approve(ctx, question, r, confirm)
+        return await _off_loop(op_react, chat, message, emoji, remove, True, confirm=token)
+
+    @server.tool(annotations=ow)
+    @_surface_async
+    async def open_chat(user: str, ctx: Context, yes: bool = False, confirm: str | None = None) -> dict:
+        """The one-on-one chat id with a person (Entra object id or 8:orgid: MRI), created when missing.
+        Sends nothing, but the person sees the new chat: a dry run unless yes is true; pass the preview's
+        `confirm` back with yes."""
+        r = await _off_loop(op_open_chat, user, False)
+        if not yes:
+            return r
+        token = await _approve(ctx, f"Open a one-on-one chat with {r['user']}?", r, confirm)
+        return await _off_loop(op_open_chat, user, True, confirm=token)
+
+    @server.tool(annotations=ow)
+    @_surface_async
+    async def picture(chat: str, file: str, ctx: Context, yes: bool = False, confirm: str | None = None) -> dict:
+        """Set a group chat's picture from a PNG or JPEG; the user must be its admin. Everyone in the chat
+        sees it: a dry run unless yes is true; pass the preview's `confirm` back with yes."""
+        r = await _off_loop(op_picture, chat, file, False)
+        if not yes:
+            return r
+        question = f"Set the picture of {_shown(r['title'], r['chat'])} to {file}?"
+        token = await _approve(ctx, question, r, confirm)
+        return await _off_loop(op_picture, chat, file, True, confirm=token)
+
+    @server.tool(annotations=ow)
+    @_surface_async
+    async def broadcast(
+        group: str, text: str, ctx: Context, yes: bool = False, subject: str | None = None, confirm: str | None = None
+    ) -> dict:
         """Send one markdown message to every chat and channel of a group. A dry run unless yes is true:
-        show the targets and the text, and get approval first. subject: the title of a channel post."""
-        return op_broadcast(group, text, yes, subject)
+        show the targets and the text, and pass the preview's `confirm` back with yes once the user agrees.
+        subject: the title of a channel post."""
+        r = await _off_loop(op_broadcast, group, text, False, subject)
+        if not yes:
+            return r
+        targets = "".join(f"\n  {x['ref']}  {x['id'] or '(not found)'}" for x in r["targets"])
+        question = f"Send this as you to every chat of the group {group}?{targets}\n\n{text}"
+        token = await _approve(ctx, question, r, confirm)
+        return await _off_loop(op_broadcast, group, text, True, subject, confirm=token)
+
+    @server.tool(annotations=ow)
+    @_surface_async
+    async def show_channel(chats: list[str], ctx: Context, yes: bool = False, confirm: str | None = None) -> dict:
+        """Join and show standard channels that the team list hides. Joining adds the user to the
+        channel's member list, which its other members see: a dry run unless yes is true; pass the
+        preview's `confirm` back with yes."""
+        r = await _off_loop(op_show_channel, chats, False)
+        if not yes:
+            return r
+        names = "".join(f"\n  {x['team']} / {x['channel']}  {x['id']}" for x in r["channels"])
+        token = await _approve(ctx, f"Join and show these channels?{names}", r, confirm)
+        return await _off_loop(op_show_channel, chats, True, confirm=token)
+
+
+def _add_settings(server: "MCPServer") -> None:
+    """The tools that change only the user's own read marks, sidebar and notifications."""
+    from mcp.types import ToolAnnotations  # noqa: PLC0415 - imported only when the server runs
+
+    rw = ToolAnnotations(read_only_hint=False, destructive_hint=False)
 
     @server.tool(annotations=rw)
     @_surface
@@ -182,11 +319,12 @@ def build_server() -> "MCPServer":  # noqa: C901 - one nested function per tool
         """Channel notifications: all, mentions or off. For a chat, off mutes it and anything else unmutes it."""
         return op_notify(chats, level)
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
-    @_surface
-    def show_channel(chats: list[str], yes: bool = False) -> dict:
-        """Join and show standard channels that the team list hides. Joining adds the user to the
-        channel's member list, which its other members see: a dry run unless yes is true."""
-        return op_show_channel(chats, yes)
 
+def build_server() -> "MCPServer":
+    from mcp.server.mcpserver import MCPServer  # noqa: PLC0415 - imported only when the server runs
+
+    server = MCPServer(name="cotilla", version=cotilla.__version__, instructions=INSTRUCTIONS)
+    _add_reads(server)
+    _add_writes(server)
+    _add_settings(server)
     return server

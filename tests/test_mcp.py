@@ -92,13 +92,13 @@ TOOL_CALLS = {
     "send": ({"chat": "alerts-prod", "text": "hi"}, ("alerts-prod", "hi", False, None, None)),
     "react": ({"chat": "alerts-prod", "message": "1"}, ("alerts-prod", "1", "like", False, False)),
     "open_chat": ({"user": "8:orgid:x"}, ("8:orgid:x", False)),
-    "picture": ({"chat": "alerts-prod", "file": "a.png", "yes": True}, ("alerts-prod", "a.png", True)),
+    "picture": ({"chat": "alerts-prod", "file": "a.png"}, ("alerts-prod", "a.png", False)),
     "groups": ({}, ()),
     "broadcast": ({"group": "on-call", "text": "hi"}, ("on-call", "hi", False, None)),
     "read": ({"chats": ["x"]}, (["x"],)),
     "section": ({"name": "On call", "chats": ["x"]}, ("On call", ["x"], None)),
     "notify": ({"chats": ["x"], "level": "off"}, (["x"], "off")),
-    "show_channel": ({"chats": ["x"], "yes": True}, (["x"], True)),
+    "show_channel": ({"chats": ["x"]}, (["x"], False)),
 }
 # what each operation returns, in the shape its tool declares
 RETURNS = {
@@ -112,6 +112,7 @@ RETURNS = {
 
 @pytest.mark.parametrize("name", sorted(TOOL_CALLS))
 def test_every_tool_passes_its_arguments_to_its_operation(monkeypatch, name):
+    """A write is called as a dry run here; tests/test_approval.py covers the confirmed calls."""
     arguments, expected = TOOL_CALLS[name]
     seen: list[tuple] = []
 

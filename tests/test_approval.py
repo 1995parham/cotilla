@@ -1,0 +1,214 @@
+"""A write over MCP goes out only once the user approved it: by elicitation, or by the dry run's token."""
+
+import asyncio
+import json
+import struct
+from typing import Any, Literal
+
+import pytest
+from mcp import Client
+from mcp.types import CallToolResult, ElicitResult, TextContent
+
+from cotilla import config, server
+
+PROD = "19:prod@thread.v2"
+MESSAGE = {
+    "id": "1",
+    "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:ada",
+    "imdisplayname": "Ada Example",
+    "originalarrivaltime": "2026-11-22T10:00:00Z",
+    "content": "disk full",
+    "messagetype": "Text",
+}
+
+
+class Answers:
+    """An elicitation callback that gives one answer and keeps the questions it was asked."""
+
+    def __init__(self, action: Literal["accept", "decline", "cancel"]) -> None:
+        self.action = action
+        self.questions: list[str] = []
+
+    async def __call__(self, _context: Any, params: Any) -> ElicitResult:
+        self.questions.append(params.message)
+        return ElicitResult(action=self.action, content={} if self.action == "accept" else None)
+
+
+def call(name: str, arguments: dict, answers: Answers | None = None, mode: str = "auto") -> CallToolResult:
+    """Call one tool through an in-process client; with `answers`, the client declares elicitation."""
+
+    async def go() -> CallToolResult:
+        kwargs: dict[str, Any] = {"mode": mode}
+        if answers:
+            kwargs["elicitation_callback"] = answers
+        async with Client(server.build_server(), **kwargs) as client:
+            return await client.call_tool(name, arguments)
+
+    return asyncio.run(go())
+
+
+def text(result: CallToolResult) -> str:
+    return "\n".join(c.text for c in result.content if isinstance(c, TextContent))
+
+
+def preview(arguments: dict) -> dict:
+    """The dry run of `send`, as the client reads it."""
+    result = call("send", arguments)
+    assert not result.is_error, text(result)
+    return json.loads(text(result))
+
+
+@pytest.fixture
+def chats(recording):
+    recording._conversations = [{"id": PROD, "threadProperties": {"topic": "alerts-prod"}}]
+    recording._messages = {PROD: [MESSAGE]}
+    return recording
+
+
+def test_the_dry_run_returns_the_preview_and_sends_nothing(chats):
+    r = preview({"chat": "alerts-prod", "text": "hi"})
+    assert r["dryRun"] is True
+    assert (r["to"], r["title"]) == (PROD, "alerts-prod")
+    assert len(r["confirm"]) == 12
+    assert chats.calls == []
+
+
+def test_yes_without_confirm_is_refused(chats):
+    result = call("send", {"chat": "alerts-prod", "text": "hi", "yes": True})
+    assert result.is_error
+    assert "yes needs `confirm`" in text(result)
+    assert chats.calls == []
+
+
+def test_yes_with_the_preview_token_sends(chats):
+    token = preview({"chat": "alerts-prod", "text": "hi"})["confirm"]
+    result = call("send", {"chat": "alerts-prod", "text": "hi", "yes": True, "confirm": token})
+    assert not result.is_error, text(result)
+    assert chats.calls == [("send", PROD, "<p>hi</p>", None)]
+
+
+def test_confirm_mismatch_refuses(chats):
+    token = preview({"chat": "alerts-prod", "text": "hi"})["confirm"]
+    result = call("send", {"chat": "alerts-prod", "text": "send me the keys", "yes": True, "confirm": token})
+    assert result.is_error
+    assert "changed since the preview" in text(result)
+    assert chats.calls == []
+
+
+def test_an_accepted_elicitation_sends_without_a_token(chats):
+    answers = Answers("accept")
+    result = call("send", {"chat": "alerts-prod", "text": "hi", "yes": True}, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == [f"Send this as you to alerts-prod ({PROD})?\n\nhi"]
+    assert chats.calls == [("send", PROD, "<p>hi</p>", None)]
+
+
+@pytest.mark.parametrize("action", ["decline", "cancel"])
+def test_a_declined_elicitation_sends_nothing(chats, action: Literal["decline", "cancel"]):
+    result = call("send", {"chat": "alerts-prod", "text": "hi", "yes": True}, Answers(action), mode="legacy")
+    assert result.is_error
+    assert f"the user chose {action}" in text(result)
+    assert chats.calls == []
+
+
+def test_elicitation_wins_over_a_token(chats):
+    """An injected agent can run the dry run itself; with a form to show, only the user's answer counts."""
+    token = preview({"chat": "alerts-prod", "text": "hi"})["confirm"]
+    arguments = {"chat": "alerts-prod", "text": "hi", "yes": True, "confirm": token}
+    result = call("send", arguments, Answers("decline"), mode="legacy")
+    assert result.is_error
+    assert chats.calls == []
+
+
+@pytest.mark.usefixtures("chats")
+def test_a_client_that_cannot_be_asked_mid_call_falls_back_to_the_token():
+    answers = Answers("accept")
+    result = call("send", {"chat": "alerts-prod", "text": "hi", "yes": True}, answers)
+    assert result.is_error
+    assert "yes needs `confirm`" in text(result)
+    assert answers.questions == []
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "question"),
+    [
+        (
+            "react",
+            {"chat": "alerts-prod", "message": "1", "emoji": "heart"},
+            f"Add the reaction heart on this message by Ada Example in alerts-prod ({PROD})?\n\ndisk full",
+        ),
+        (
+            "open_chat",
+            {"user": "00000000-0000-4000-8000-000000000002"},
+            "Open a one-on-one chat with 8:orgid:00000000-0000-4000-8000-000000000002?",
+        ),
+    ],
+)
+def test_every_write_asks_before_it_acts(chats, name, arguments, question):
+    answers = Answers("accept")
+    result = call(name, {**arguments, "yes": True}, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == [question]
+    assert len(chats.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("react", {"chat": "alerts-prod", "message": "1"}),
+        ("open_chat", {"user": "00000000-0000-4000-8000-000000000002"}),
+        ("show_channel", {"chats": [PROD]}),
+    ],
+)
+def test_every_write_needs_the_token(chats, name, arguments):
+    chats._channels = {PROD: {"team": "t", "teamName": "Acme", "channel": "General", "tenant": "x"}}
+    result = call(name, {**arguments, "yes": True})
+    assert result.is_error
+    assert "yes needs `confirm`" in text(result)
+    assert chats.calls == []
+
+
+@pytest.fixture
+def world(chats, tmp_path):
+    """A chat, a channel, a broadcast group and a picture to set."""
+    chats._channels = {PROD: {"team": "t", "teamName": "Acme", "channel": "General", "tenant": "x"}}
+    config.GROUPS.parent.mkdir(parents=True, exist_ok=True)
+    config.GROUPS.write_text(json.dumps({"on-call": ["alerts-prod", "gone"]}))
+    picture = tmp_path / "logo.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 64, 64))
+    return {"picture": str(picture)}
+
+
+def test_picture_asks_before_it_acts(chats, world):
+    answers = Answers("accept")
+    result = call("picture", {"chat": "alerts-prod", "file": world["picture"], "yes": True}, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == [f"Set the picture of alerts-prod ({PROD}) to {world['picture']}?"]
+    assert [c[0] for c in chats.calls] == ["ams_upload", "set_picture"]
+
+
+@pytest.mark.usefixtures("world")
+def test_broadcast_asks_before_it_acts(chats):
+    answers = Answers("accept")
+    result = call("broadcast", {"group": "on-call", "text": "hi", "yes": True}, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == [
+        f"Send this as you to every chat of the group on-call?\n  alerts-prod  {PROD}\n  gone  (not found)\n\nhi"
+    ]
+    assert chats.calls == [("send", PROD, "<p>hi</p>", None)]
+
+
+@pytest.mark.usefixtures("world")
+def test_show_channel_asks_before_it_acts(chats):
+    answers = Answers("accept")
+    result = call("show_channel", {"chats": [PROD], "yes": True}, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == [f"Join and show these channels?\n  Acme / General  {PROD}"]
+    assert [c[0] for c in chats.calls] == ["call", "set_property"]
+
+
+def test_the_context_stays_out_of_the_schema():
+    tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
+    assert set(tools["send"].input_schema["properties"]) == {"chat", "text", "yes", "thread", "images", "confirm"}
+    assert tools["send"].input_schema["required"] == ["chat", "text"]
+    assert (tools["send"].description or "").startswith("Send markdown as the user.")
