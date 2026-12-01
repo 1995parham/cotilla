@@ -16,10 +16,13 @@ from cotilla.auth import login
 from cotilla.errors import CotillaError
 from cotilla.ops import (
     ACTIVITIES,
+    CALLS_CHATS,
+    CALLS_HOURS,
     MENTIONS_ONLY,
     NOTIFY,
     op_alias,
     op_broadcast,
+    op_calls,
     op_catchup,
     op_channels,
     op_chats,
@@ -177,6 +180,29 @@ def _mentions(args: argparse.Namespace) -> None:
     emit(op_mentions(args.days, args.chats, args.limit, kinds), args.json, print_mentions)
 
 
+def print_calls(found: dict) -> None:
+    for c in found["ongoing"]:
+        who = f"  by {c['organizer']}" if c["organizer"] else ""
+        what = f" ({c['meetingType']})" if c["meetingType"] else ""
+        print(f"● since {when(c['startedAt'])}, {c['minutes']} min  {c['chat']}  [{c['kind']}]{who}{what}")
+        print(f"    {c['link'] or c['chatId']}")
+    if not found["ongoing"]:
+        print("no ongoing calls")
+    if found["ended"]:
+        print("\nended:")
+    for c in found["ended"]:
+        took = f", {c['minutes']} min" if c["minutes"] is not None else ""
+        print(f"  {when(c['startedAt'])} to {when(c['endedAt'])}{took}  {c['chat']}  [{c['kind']}]")
+        if c["participants"]:
+            print(f"    {', '.join(c['participants'])}")
+    for x in found["skipped"]:
+        print(f"skipped {x['chat']}: {x['error']}", file=sys.stderr)
+
+
+def _calls(args: argparse.Namespace) -> None:
+    emit(op_calls(args.hours, args.chats, args.ended), args.json, print_calls)
+
+
 def _sections(args: argparse.Namespace) -> None:
     emit(
         op_sections(args.name, args.chats),
@@ -296,6 +322,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "replies": _replies,
     "search": _search,
     "mentions": _mentions,
+    "calls": _calls,
     "sections": _sections,
     "channels": _channels,
     "groups": _groups,
@@ -377,6 +404,10 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
         "--kind", action="append", choices=ACTIVITIES, help="mention (default), reply or reaction; repeatable"
     )
     s.add_argument("--all", action="store_true", help="mentions, replies and reactions: every kind the feed lists")
+    s = reads("calls", "the Teams calls going on now in the recently active chats")
+    s.add_argument("--hours", type=float, default=CALLS_HOURS, help="look at the chats active in this many hours")
+    s.add_argument("--chats", type=int, default=CALLS_CHATS, help="how many recent conversations to scan")
+    s.add_argument("--ended", action="store_true", help="also list the calls that ended in the window")
     s = reads("sections", "sidebar sections")
     s.add_argument("--name", help="section name substring")
     s.add_argument("--chats", action="store_true", help="list the conversations in each")

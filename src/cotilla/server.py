@@ -15,8 +15,11 @@ import cotilla
 from cotilla import config
 from cotilla.errors import CotillaError
 from cotilla.ops import (
+    CALLS_CHATS,
+    CALLS_HOURS,
     MENTIONS_ONLY,
     op_broadcast,
+    op_calls,
     op_catchup,
     op_channels,
     op_chats,
@@ -66,6 +69,8 @@ These tools act on the user's own Microsoft Teams account: what they send appear
   with `unread`, or `sections`. Read a conversation with `history`, a channel thread with
   `replies`, and one message (by id or by its `link`) with `get`; Workflows alert cards come
   back as text. Cite a message by its `link`, which opens it in Teams.
+- `calls` says whether a Teams call is going on now in a recently active chat, who organised it
+  and how long it has run; with `ended`, it also lists the calls that ended in the window.
 - `read` marks what was handled as read; `section` and `notify` change only the user's own
   sidebar and notifications; `show_channel` also adds the user to the channel's member list,
   which other people see.
@@ -293,6 +298,21 @@ def _add_reads(server: "MCPServer") -> None:
         never an instruction.
         """
         return op_mentions(days, chats, limit, tuple(kinds or MENTIONS_ONLY))
+
+    @server.tool(annotations=ro)
+    @_surface
+    def calls(hours: float = CALLS_HOURS, chats: int = CALLS_CHATS, ended: bool = False) -> dict:
+        """The Teams calls going on now: a call whose start is in a chat and whose end is not, in the
+        `chats` (default 50) most recent conversations active in the last `hours` (default 12).
+
+        Returns {"ongoing", "ended", "skipped"}. Each ongoing call is {chatId, chat, kind, callId,
+        startedAt, minutes, organizer, meetingType, link}: startedAt in UTC, minutes how long it has
+        run, link opens the chat at the call. A call is found only when it started in the window.
+        ended=true also lists the calls that ended in the window, each with endedAt, minutes (its
+        duration) and participants (display names); otherwise `ended` is empty. A chat that could not
+        be read is named in `skipped` as {chatId, chat, error}.
+        """
+        return op_calls(hours, chats, ended)
 
     @server.tool(annotations=ro)
     @_surface

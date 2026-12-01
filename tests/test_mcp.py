@@ -114,6 +114,7 @@ TOOL_CALLS = {
     "catchup": ({"section": "On call", "per_chat": 3}, ("On call", 3, True)),
     "replies": ({"chat": "General", "post": "5", "compact": True}, ("General", "5", 50, True, None)),
     "mentions": ({"days": 3, "limit": 5}, (3, 50, 5, ("mention",))),
+    "calls": ({"hours": 2, "ended": True}, (2, 50, True)),
     "search": ({"query": "disk", "limit": 10, "full": True}, ("disk", 14, 50, 10, True)),
     "sections": ({"with_chats": True}, (None, True)),
     "channels": ({"team": "Acme"}, ("Acme",)),
@@ -133,6 +134,7 @@ RETURNS = {
     "search": {"hits": [], "total": 0, "truncated": False, "skipped": []},
     "read": {"read": [], "upTo": {}, "skipped": []},
     "catchup": {"chats": [], "skipped": []},
+    "calls": {"ongoing": [], "ended": [], "skipped": []},
     "mentions": {"mentions": [], "source": "scan", "truncated": False, "skipped": []},
     **{
         key: {}
@@ -186,6 +188,7 @@ def test_readonly_registers_no_write_tools(monkeypatch):
         "get",
         "replies",
         "mentions",
+        "calls",
         "catchup",
         "search",
         "sections",
@@ -207,6 +210,7 @@ def test_every_tool_left_out_of_readonly_is_marked_as_a_write():
         "get",
         "replies",
         "mentions",
+        "calls",
         "catchup",
         "search",
         "sections",

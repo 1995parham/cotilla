@@ -5,13 +5,16 @@ and a callEnded message with the same <callId> when it ends; the start lists no 
 its meetingDetails times can be the placeholder 01/01/0001 00:00:00. Names and ids are invented.
 """
 
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import RecordingTeams
+from test_mcp import call
+from test_mcp import text as text_of
 
-from cotilla import config, ops, text
+from cotilla import cli, config, ops, text
 from cotilla.errors import CotillaError
 
 ME = "8:orgid:me"
@@ -299,3 +302,42 @@ def test_only_call_messages_with_a_call_id_count(monkeypatch):
 def test_calls_refuses_an_empty_window(hours, chats, error):
     with pytest.raises(CotillaError, match=error):
         ops.op_calls(hours, chats)
+
+
+def test_the_command_says_when_no_call_is_going_on(monkeypatch, capsys):
+    use(monkeypatch, [conversation(TEAM, "Platform")], {TEAM: []})
+    cli.main(["calls"])
+    assert capsys.readouterr().out == "no ongoing calls\n"
+
+
+def test_the_command_prints_ongoing_and_ended_calls(monkeypatch, capsys):
+    messages = [
+        call_message("10", started(CALL_1, ago(90)), 90),
+        call_message("11", ended(CALL_1, ago(90), 1800, PARTS), 60),
+        call_message("12", started(CALL_2, ago(20)), 20),
+    ]
+    use(monkeypatch, [conversation(GONE, "Old team"), conversation(TEAM, "Platform")], {TEAM: messages})
+    cli.main(["calls", "--hours", "3", "--chats", "5", "--ended"])
+    out, err = capsys.readouterr()
+    shown = out.splitlines()
+    assert shown[0].startswith("● since ")
+    assert shown[0].endswith(", 20 min  Platform  [group]  by ada@acme.example (Adhoc)")
+    assert shown[1] == f"    {link(TEAM, '12')}"
+    assert shown[3] == "ended:"
+    assert shown[4].endswith(", 30 min  Platform  [group]")
+    assert shown[5] == "    Ada Example, Me, Bob Example"
+    assert err == "skipped Old team: chatsvc GET … -> HTTP 403 not a member\n"
+
+
+def test_the_command_prints_json(monkeypatch, capsys):
+    use(monkeypatch, [conversation(TEAM, "Platform")], {TEAM: [call_message("10", started(CALL_1, ago(5)), 5)]})
+    cli.main(["calls", "--json"])
+    assert '"callId": "00000000-0000-4000-8000-000000000001"' in capsys.readouterr().out
+
+
+def test_the_mcp_tool_returns_the_ongoing_calls_also_read_only(monkeypatch):
+    use(monkeypatch, [conversation(TEAM, "Platform")], {TEAM: [call_message("10", started(CALL_1, ago(5)), 5)]})
+    monkeypatch.setattr(config, "READONLY", True)
+    result = call("calls", {"hours": 1})
+    assert not result.is_error
+    assert [c["callId"] for c in json.loads(text_of(result))["ongoing"]] == [CALL_1]
