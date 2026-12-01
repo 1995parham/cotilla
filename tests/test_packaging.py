@@ -29,3 +29,7 @@ def test_python_floor_is_312():
     assert PYPROJECT["project"]["requires-python"] == ">=3.12"
     assert PYPROJECT["tool"]["ruff"]["target-version"] == "py312"
     assert PYPROJECT["tool"]["ty"]["environment"]["python-version"] == "3.12"
+
+
+def test_sdist_ships_the_tests():
+    assert "tests/**" in PYPROJECT["tool"]["uv"]["build-backend"]["source-include"]

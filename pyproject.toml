@@ -24,6 +24,9 @@ Repository = "https://github.com/1995parham/cotilla"
 requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+source-include = ["tests/**"]
+
 [dependency-groups]
 dev = [
     "pytest>=9.2",
