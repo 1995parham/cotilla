@@ -12,7 +12,13 @@ __pycache__/
 .venv/
 venv/
 .uv/
-uv.lock
+
+# --- build and coverage output ---
+dist/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
 
 # --- tooling caches ---
 .ruff_cache/
