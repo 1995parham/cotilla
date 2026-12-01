@@ -52,6 +52,7 @@ class FakeApp:
         self.result = result
         self.flow = flow or {"user_code": "ABCD", "message": "Go to the device login page and enter ABCD"}
         self.scopes: list[list[str]] = []
+        self.fresh: list[bool] = []
 
     def get_accounts(self):
         return self.accounts
@@ -72,7 +73,12 @@ class FakeApp:
 def app(monkeypatch):
     fake = FakeApp()
     cache = FakeCache(id_token({"name": "Ada Example"}))
-    monkeypatch.setattr(auth, "_app", lambda: (fake, cache))
+
+    def make(fresh=False):
+        fake.fresh.append(fresh)
+        return fake, cache
+
+    monkeypatch.setattr(auth, "_app", make)
     return fake
 
 
@@ -254,28 +260,67 @@ def test_skype_falls_back_to_the_region(monkeypatch):
     assert (s["nss"], s["me"]) == ("", None)
 
 
-def test_login_drops_both_caches_and_returns_the_user(app, capsys):
+def write_old_login():
     write_skype()
     config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
-    config.TOKEN.write_text("{}")
+    config.TOKEN.write_text('{"old": "login"}')
+
+
+def test_login_replaces_the_token_drops_the_skype_cache_and_returns_the_user(app, capsys):
+    write_old_login()
     app.result = {"access_token": "aad", "id_token_claims": {"preferred_username": "ada@acme.example"}}
     assert auth.login() == "ada@acme.example"
+    assert app.fresh == [True]
     assert not config.SKYPE.exists()
-    assert not config.TOKEN.exists()
+    assert "old" not in json.loads(config.TOKEN.read_text())
+    if os.name == "posix":
+        assert stat.S_IMODE(config.TOKEN.stat().st_mode) == 0o600
     assert "enter ABCD" in capsys.readouterr().out
     assert app.scopes == [[auth.SKYPE_SCOPE]]
 
 
-def test_login_reports_a_failed_flow(app):
-    app.flow = {"error": "invalid_client"}
-    with pytest.raises(CotillaError, match="device flow failed"):
+@pytest.mark.parametrize(
+    ("flow", "result", "message"),
+    [
+        ({"error": "invalid_client"}, None, "device flow failed"),
+        (None, {"error": "authorization_declined"}, "login failed: authorization_declined"),
+        (None, {"error": "expired_token", "error_description": "the code expired"}, "the code expired"),
+    ],
+    ids=["no flow", "declined", "expired"],
+)
+def test_login_failure_keeps_old_token(app, flow, result, message):
+    write_old_login()
+    if flow is not None:
+        app.flow = flow
+    app.result = result
+    with pytest.raises(CotillaError, match=message):
         auth.login()
+    assert json.loads(config.TOKEN.read_text()) == {"old": "login"}
+    assert config.SKYPE.exists()
 
 
-def test_login_reports_a_refused_login(app):
-    app.result = {"error": "authorization_declined", "error_description": "the user said no"}
-    with pytest.raises(CotillaError, match="login failed: authorization_declined: the user said no"):
+def test_login_keeps_old_token_when_the_flow_is_cut(app):
+    write_old_login()
+
+    def cut(_flow):
+        raise KeyboardInterrupt
+
+    app.acquire_token_by_device_flow = cut
+    with pytest.raises(KeyboardInterrupt):
         auth.login()
+    assert json.loads(config.TOKEN.read_text()) == {"old": "login"}
+    assert config.SKYPE.exists()
+
+
+def test_a_fresh_app_ignores_the_saved_cache(monkeypatch):
+    config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    config.TOKEN.write_text("not json")
+    made: list[dict] = []
+    monkeypatch.setattr(auth.msal, "PublicClientApplication", lambda *a, **kw: made.append({"args": a, **kw}))
+    _, cache = auth._app(fresh=True)
+    assert made[0]["args"] == (auth.CLIENT_ID,)
+    assert made[0]["token_cache"] is cache
+    assert made[0]["authority"] == "https://login.microsoftonline.com/organizations"
 
 
 def test_parallel_token_calls_serialise(app):

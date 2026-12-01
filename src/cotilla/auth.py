@@ -46,9 +46,10 @@ def _authority() -> str:
     return f"https://login.microsoftonline.com/{config.TENANT}"
 
 
-def _app() -> tuple[msal.PublicClientApplication, msal.SerializableTokenCache]:
+def _app(fresh: bool = False) -> tuple[msal.PublicClientApplication, msal.SerializableTokenCache]:
+    """The MSAL app on the saved token cache, or on an empty one in memory when `fresh`."""
     cache = msal.SerializableTokenCache()
-    if config.TOKEN.exists():
+    if not fresh and config.TOKEN.exists():
         cache.deserialize(config.TOKEN.read_text())
     app = msal.PublicClientApplication(CLIENT_ID, authority=_authority(), token_cache=cache)
     return app, cache
@@ -149,17 +150,17 @@ def skype() -> dict:
 
 @_locked
 def login() -> str:
-    config.TOKEN.unlink(missing_ok=True)
-    config.SKYPE.unlink(missing_ok=True)
+    """Sign in with the device code; the saved login is replaced only once the new one has succeeded."""
     with network("MSAL", _authority()):
-        app, cache = _app()
+        app, cache = _app(fresh=True)
         flow = app.initiate_device_flow(scopes=[SKYPE_SCOPE])
     if "user_code" not in flow:
         raise CotillaError(f"device flow failed: {json.dumps(flow)}")
     print(flow["message"], flush=True)  # noqa: T201 - the device code the user types in the browser
     with network("MSAL", _authority()):
         result = app.acquire_token_by_device_flow(flow)
-    _save(cache)
     if "access_token" not in result:
         raise CotillaError(f"login failed: {result.get('error')}: {result.get('error_description')}")
+    config.write_private(config.TOKEN, cache.serialize())
+    config.SKYPE.unlink(missing_ok=True)
     return result.get("id_token_claims", {}).get("preferred_username", "?")
