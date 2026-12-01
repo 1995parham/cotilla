@@ -48,6 +48,8 @@ import markdown
 import msal
 import requests
 
+from cotilla.errors import CotillaError
+
 __version__ = version("cotilla")
 
 CLIENT_ID = "1fec8e78-bce4-4aaf-ab1b-5451cc387264"  # Microsoft Teams desktop (public client)
@@ -87,10 +89,6 @@ REACTIONS = {"👍": "like", "❤": "heart", "😆": "laugh", "😂": "laugh", "
 VS16 = chr(0xFE0F)  # the variation selector in "❤️"; dropped so both hearts match
 REACTION_KEY = re.compile(r"[a-z0-9_]+")
 OID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-
-
-class CotillaError(Exception):
-    """A failure to show the person: the CLI prints it, the MCP server returns it."""
 
 
 # ---------------------------------------------------------------- auth

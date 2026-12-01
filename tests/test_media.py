@@ -6,6 +6,7 @@ import struct
 import pytest
 
 import cotilla as c
+from cotilla.errors import CotillaError
 
 ME = "8:orgid:me"
 
@@ -63,7 +64,7 @@ def test_reaction_key(given, key):
 
 @pytest.mark.parametrize("bad", ["", "👀", "thumbs up", "<like>"])
 def test_reaction_key_refuses_unknown(bad):
-    with pytest.raises(c.CotillaError):
+    with pytest.raises(CotillaError):
         c.reaction_key(bad)
 
 
@@ -71,7 +72,7 @@ def test_mri_of():
     oid = "00000000-0000-4000-8000-000000000001"
     assert c.mri_of(oid) == f"8:orgid:{oid}"
     assert c.mri_of(f"8:orgid:{oid.upper()}") == f"8:orgid:{oid}"
-    with pytest.raises(c.CotillaError):
+    with pytest.raises(CotillaError):
         c.mri_of("parham")
 
 
@@ -88,7 +89,7 @@ def jpeg(w, h):
 def test_image_info():
     assert c.image_info(png(1200, 600)) == ("image/png", 1200, 600)
     assert c.image_info(jpeg(640, 480)) == ("image/jpeg", 640, 480)
-    with pytest.raises(c.CotillaError):
+    with pytest.raises(CotillaError):
         c.image_info(b"GIF89a....")
 
 

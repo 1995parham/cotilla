@@ -5,6 +5,7 @@ import json
 import pytest
 
 import cotilla as c
+from cotilla.errors import CotillaError
 
 
 class FakeTeams:
@@ -13,7 +14,7 @@ class FakeTeams:
 
     def send(self, conv, content, subject=None):
         if conv == "19:broken@thread.v2":
-            raise c.CotillaError("chatsvc -> HTTP 403")
+            raise CotillaError("chatsvc -> HTTP 403")
         self.sent.append((conv, subject))
 
 
@@ -27,7 +28,7 @@ def groups(tmp_path, monkeypatch):
 
     def resolve(_t, ref):
         if ref == "nobody":
-            raise c.CotillaError("no chat matches 'nobody'")
+            raise CotillaError("no chat matches 'nobody'")
         return {"handover": "19:handover@thread.tacv2"}.get(ref, ref)
 
     monkeypatch.setattr(c, "resolve", resolve)
@@ -37,7 +38,7 @@ def groups(tmp_path, monkeypatch):
 def test_load_groups_rejects_a_bad_shape(tmp_path):
     path = tmp_path / "g.json"
     path.write_text(json.dumps({"on-call": "not a list"}))
-    with pytest.raises(c.CotillaError):
+    with pytest.raises(CotillaError):
         c.load_groups(path)
 
 
@@ -46,7 +47,7 @@ def test_load_groups_missing_file_is_empty(tmp_path):
 
 
 def test_unknown_group(groups):
-    with pytest.raises(c.CotillaError, match="no group"):
+    with pytest.raises(CotillaError, match="no group"):
         c.op_broadcast("announcements", "hi")
 
 
