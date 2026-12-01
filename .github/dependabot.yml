@@ -25,7 +25,7 @@ updates:
           runtime:
               patterns: [markdown, mcp, msal, requests]
           dev:
-              patterns: [pytest*, responses, ruff, ty, types-*]
+              patterns: [jsonschema, pytest*, pyyaml, responses, ruff, ty, types-*]
       commit-message:
           prefix: build
 
