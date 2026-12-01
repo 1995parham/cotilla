@@ -225,3 +225,10 @@ def test_markdown_still_renders_markdown():
 
 def test_raw_html_goes_out_as_it_is():
     assert text.body_html("<b>x</b>", raw_html=True) == "<b>x</b>"
+
+
+@pytest.mark.parametrize("command", ["send", "broadcast"])
+def test_html_help_says_unsanitised(command, capsys):
+    with pytest.raises(SystemExit):
+        cli.main([command, "--help"])
+    assert "unsanitised" in capsys.readouterr().out
