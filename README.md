@@ -14,6 +14,8 @@ cotilla is a Python package that installs a `cotilla` command (`python -m cotill
 ```bash
 uv tool install git+https://github.com/1995parham/cotilla
 cotilla login                                     # device code; sign in at microsoft.com/devicelogin
+cotilla catchup                                   # what is new in each unread chat
+cotilla mentions                                  # who mentioned you
 cotilla waiting --days 3 --ignore Remind          # who wrote last and may wait for you
 cotilla chats --unread
 cotilla history --chat "Platform Alerts" --since 2026-11-01
@@ -24,7 +26,7 @@ cotilla alias --set lead 19:…@unq.gbl.spaces      # name a chat once
 
 ### Finding the right chat
 
-`--chat` takes a conversation id, an alias, or a title. A read (`history`, `read`, `section`, `notify`) takes a part of a title. A write (`send`, `broadcast`, `react`, `picture`, `show-channel`) takes only the whole title, in any case: a part of a title stops with the candidates even when only one chat matches, so "Sara" never posts to "Sarah Lopez". A title that matches several chats stops with the candidates rather than guess. A chat's title never depends on who wrote last: a one-on-one is named after the other person when cotilla has seen their name in the last message of some chat (otherwise it is "1:1 (unknown)"), and a group or meeting with no topic is "untitled group" or "untitled meeting". Give such a chat an `alias` once, or use its id. `waiting` knows your own last message by your account id, not by your display name.
+`--chat` takes a conversation id, a Teams message link, an alias, or a title. A read (`history`, `read`, `section`, `notify`) takes a part of a title. A write (`send`, `broadcast`, `react`, `picture`, `show-channel`) takes only the whole title, in any case: a part of a title stops with the candidates even when only one chat matches, so "Sara" never posts to "Sarah Lopez". A title that matches several chats stops with the candidates rather than guess. A chat's title never depends on who wrote last: a one-on-one is named after the other person when cotilla has seen their name in the last message of some chat (otherwise it is "1:1 (unknown)"), and a group or meeting with no topic is "untitled group" or "untitled meeting". Give such a chat an `alias` once, or use its id. `waiting` knows your own last message by your account id, not by your display name.
 
 ### Reading
 
@@ -39,6 +41,33 @@ The chat service has no search endpoint, so `search` reads the recent history of
 When the chat service answers 429 or 503, cotilla waits as its `Retry-After` header asks (at most 30 seconds) and tries again, up to three times. Any other 5xx answer or a timeout is retried once, but only for a request that is safe to repeat, so a message is never sent twice. When the skype token is refused (401), cotilla gets a new one and repeats the request once. The skype token is only ever sent to the chat service's own host.
 
 Alerts that Power Automate (Workflows) posts arrive as Adaptive Cards, which the chat service shows only as "Card - access it on …". cotilla decodes the card and returns its text, so an alert channel reads like any other.
+
+### Triage
+
+```bash
+cotilla catchup --section "Alerts"                               # only the chats of one sidebar section
+cotilla mentions --days 3
+cotilla get --chat "https://teams.microsoft.com/l/message/…" --context 3
+cotilla replies --chat "General" --post 1795…                    # one channel thread
+cotilla read --chat "alerts-prod"
+```
+
+`catchup` returns, for each unread chat, the messages other people wrote after your read mark, oldest first and at most ten a chat (`--per-chat`); it marks nothing read. `--section` keeps the chats of the sidebar sections whose name contains it. Its messages are compact rows unless `--full`.
+
+`mentions` lists who @mentioned you in the last week (`--days`), newest first. It scans the recently active chats for messages whose mentions name your account; with `COTILLA_EXPERIMENTAL=1` it reads the Teams activity feed instead, which also lists replies and reactions, and falls back to the scan when the feed cannot be read. Every message row also lists its `mentions` and whether one of them is you (`mentionsMe`).
+
+Every message and search hit carries a `link` that opens it in Teams, and every `--chat` takes such a link. `get` shows one message, by a chat and its id or by its link alone, with `--context N` messages on each side. In a channel's history each post has a `replyCount`, the replies to it among the messages read, and a reply names its post in `postId`; `replies` reads one post's thread.
+
+### Experimental routes
+
+Some routes of the Teams client have not been checked against a live account yet, so they are off unless `COTILLA_EXPERIMENTAL=1` is set, and the MCP server offers their tools only then:
+
+- `get` and `react` fetch one message by its id (without the flag, and when that fails, they look for it among the last 500 messages);
+- `edit` and `delete` change or remove one of your own messages, as dry runs until `--yes` (over MCP, approved like every write); they refuse a message someone else wrote;
+- `read --until <message id>` marks one chat read only up to that message, so what came after it stays unread, and `read --unread` marks chats unread again;
+- `mentions` reads the activity feed.
+
+Each of these may change or stop working without notice. Run them once on a chat of your own before you rely on them.
 
 ### Keeping Teams in order
 
@@ -86,7 +115,7 @@ cotilla broadcast --group on-call --file handover.md --subject "On-call handover
 cotilla mcp
 ```
 
-serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`. A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback. For Claude Code:
+serves twenty-one tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `waiting`, `history`, `replies`, `get`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`, and with `COTILLA_EXPERIMENTAL=1` also `edit` and `delete`. Its instructions tell the agent to start with `catchup` or `mentions`. A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback. For Claude Code:
 
 ```json
 {
@@ -102,14 +131,14 @@ serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `sea
 
 #### Writes over MCP
 
-An agent that reads other people's messages can be told by one of them to write somewhere, so the server, not the agent, decides when a write goes out. `send`, `broadcast`, `react`, `picture`, `open_chat` and `show_channel` are dry runs unless `yes` is true. The dry run returns the target's id, title and kind, the exact content, and a `confirm` token, a hash of the operation, the target and the content.
+An agent that reads other people's messages can be told by one of them to write somewhere, so the server, not the agent, decides when a write goes out. `send`, `broadcast`, `react`, `picture`, `open_chat`, `show_channel`, `edit` and `delete` are dry runs unless `yes` is true. The dry run returns the target's id, title and kind, the exact content, and a `confirm` token, a hash of the operation, the target and the content.
 
 - When the client supports [elicitation](https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation), a call with `yes` makes the server ask the user itself, showing the chat and the exact text, and the write goes out only when the user accepts. A token from the agent does not replace that answer.
 - Otherwise the call with `yes` must pass back the `confirm` token of the dry run the user was shown. The server resolves the chat again and refuses the write when the target or the content changed since the preview.
 
 The command line's `--yes` needs no token, because a person at the terminal reads the dry run.
 
-Two settings narrow what an agent can do. With `COTILLA_READONLY=1` the server offers only the eight read tools (`whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`); use it for an agent that reads chats it should never answer. Images over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take images only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine. The tool descriptions of `history` and `search` mark the message text as untrusted.
+Two settings narrow what an agent can do. With `COTILLA_READONLY=1` the server offers only the twelve read tools (`whoami`, `chats`, `catchup`, `mentions`, `waiting`, `history`, `replies`, `get`, `search`, `sections`, `channels`, `groups`); use it for an agent that reads chats it should never answer. Images over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take images only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine. The tool descriptions of every tool that returns message text mark it as untrusted.
 
 ## Credentials — never in this repo
 
@@ -124,6 +153,7 @@ This repository holds **code only**. Configuration comes from the environment:
 | `COTILLA_TENANT` | the tenant to sign in to | `organizations` |
 | `COTILLA_READONLY` | `1` serves only the MCP tools that read | off |
 | `COTILLA_UPLOAD_DIR` | the only folder the MCP server sends images from | none: no images over MCP |
+| `COTILLA_EXPERIMENTAL` | `1` turns on the [experimental routes](#experimental-routes) | off |
 
 The short-lived skype token is kept in `~/.local/state/cotilla/`, in a file of its own for each login: `skype-<profile>.json` with a profile, otherwise `skype-<hash>.json` named by a hash of the token cache's path. Two MCP servers signed in to different accounts, for example `COTILLA_PROFILE=work` and `COTILLA_PROFILE=home`, therefore never overwrite each other's token. Aliases and groups are shared by every profile unless `COTILLA_ALIASES` and `COTILLA_GROUPS` say otherwise. `cotilla logout` removes the current login's caches and the single `skype.json` that older versions kept.
 

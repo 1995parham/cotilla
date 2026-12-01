@@ -241,3 +241,14 @@ def test_the_instructions_name_the_experimental_tools(monkeypatch):
     assert "`edit` and `delete`" in (server.build_server().instructions or "")
     monkeypatch.setattr(config, "READONLY", True)
     assert "COTILLA_EXPERIMENTAL" not in (server.build_server().instructions or "")
+
+
+README = Path(__file__).parent.parent / "README.md"
+
+
+@pytest.mark.skipif(not README.exists(), reason="the README is not shipped with the tests")
+def test_the_readme_names_every_tool(monkeypatch):
+    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+    readme = README.read_text()
+    missing = [t.name for t in asyncio.run(server.build_server().list_tools()) if f"`{t.name}`" not in readme]
+    assert missing == []
