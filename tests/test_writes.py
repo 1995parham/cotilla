@@ -1,0 +1,120 @@
+"""The writes, on a RecordingTeams: a dry run sends nothing, and a confirmed write sends exactly this."""
+
+import os
+import struct
+from pathlib import Path
+
+import pytest
+
+from cotilla import ops
+from cotilla.errors import CotillaError
+
+PROD = "19:prod@thread.v2"
+MESSAGE = {
+    "id": "1",
+    "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:ada",
+    "imdisplayname": "Ada Example",
+    "originalarrivaltime": "2026-11-22T10:00:00Z",
+    "content": "disk full",
+    "messagetype": "Text",
+}
+
+
+def png(w: int = 800, h: int = 400) -> bytes:
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h) + b"\x08\x06\x00\x00\x00"
+
+
+@pytest.fixture
+def chats(recording):
+    recording._conversations = [{"id": PROD, "threadProperties": {"topic": "alerts-prod"}}]
+    recording._messages = {PROD: [MESSAGE]}
+    return recording
+
+
+@pytest.fixture
+def image(tmp_path):
+    path = tmp_path / "graph.png"
+    path.write_bytes(png())
+    return str(path)
+
+
+WRITES = {
+    "send": lambda image: ops.op_send("alerts-prod", "hi", images=[image]),
+    "react": lambda _image: ops.op_react("alerts-prod", "1"),
+    "picture": lambda image: ops.op_picture("alerts-prod", image),
+}
+
+
+@pytest.mark.parametrize("name", sorted(WRITES))
+def test_a_dry_run_sends_nothing(chats, image, name):
+    assert WRITES[name](image)["dryRun"] is True
+    assert chats.calls == []
+
+
+def test_send_uploads_each_image_before_sending(chats, image):
+    r = ops.op_send("alerts-prod", "hi", yes=True, images=[image])
+    assert r["images"] == [{"path": image, "type": "image/png", "width": 800, "height": 400}]
+    assert [c[0] for c in chats.calls] == ["ams_upload", "send"]
+    assert chats.calls[0] == ("ams_upload", PROD, "image/png", "pish/image")
+    assert 'src="https://ams.example/pish/image/imgo"' in chats.calls[1][2]
+
+
+def test_picture_uploads_then_sets(chats, image):
+    ops.op_picture("alerts-prod", image, yes=True)
+    assert chats.calls == [
+        ("ams_upload", PROD, "image/png", "avatar/group"),
+        ("set_picture", PROD, "https://ams.example/avatar/group/avatar_fullsize"),
+    ]
+
+
+def test_react_sends_the_reaction(chats):
+    ops.op_react("alerts-prod", "1", "❤️", yes=True)
+    assert chats.calls == [("react", PROD, "1", "heart", False)]
+
+
+def test_send_rejects_gif_before_any_call(chats, tmp_path):
+    gif = tmp_path / "a.gif"
+    gif.write_bytes(b"GIF89a" + b"\x00" * 20)
+    with pytest.raises(CotillaError, match="only PNG and JPEG"):
+        ops.op_send("alerts-prod", "hi", yes=True, images=[str(gif)])
+    assert chats.calls == []
+
+
+def test_upload_too_large_refused(chats, tmp_path):
+    big = tmp_path / "big.png"
+    with big.open("wb") as f:
+        f.write(png())
+        f.truncate(ops.MAX_IMAGE + 1)
+    with pytest.raises(CotillaError, match="is over 10 MB"):
+        ops.op_send("alerts-prod", "hi", images=[str(big)])
+    assert chats.calls == []
+
+
+def test_upload_not_a_regular_file_refused(chats, tmp_path):
+    with pytest.raises(CotillaError, match="is not a regular file"):
+        ops.op_picture("alerts-prod", str(tmp_path))
+    assert chats.calls == []
+
+
+@pytest.mark.usefixtures("chats")
+def test_a_missing_image_says_only_that_it_cannot_be_read(tmp_path):
+    with pytest.raises(CotillaError, match=r"^cannot read the image") as e:
+        ops.op_send("alerts-prod", "hi", images=[str(tmp_path / "none.png")])
+    assert "No such file" not in str(e.value)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+@pytest.mark.usefixtures("chats")
+def test_an_unreadable_image_says_only_that_it_cannot_be_read(image):
+    Path(image).chmod(0)
+    with pytest.raises(CotillaError, match=r"^cannot read the image") as e:
+        ops.op_send("alerts-prod", "hi", images=[image])
+    assert "Permission" not in str(e.value)
+
+
+def test_a_dry_run_reads_only_the_head(tmp_path, monkeypatch):
+    path = tmp_path / "a.png"
+    path.write_bytes(png() + b"\x00" * 100)
+    monkeypatch.setattr(ops, "IMAGE_HEAD", 64)
+    assert len(ops.load_image(str(path), whole=False)) == 64
+    assert len(ops.load_image(str(path))) == len(png()) + 100

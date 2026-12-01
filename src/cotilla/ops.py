@@ -1,6 +1,7 @@
 """The operations the CLI and the MCP server share: each opens a Teams session and returns plain data."""
 
 import json
+import stat
 import time
 from datetime import datetime
 from pathlib import Path
@@ -35,6 +36,30 @@ NOTIFY = {
     "mentions": {"allNewPosts": "Off", "includeReplies": False, "channelMentions": "BannerAndFeed"},
     "off": {"allNewPosts": "Off", "includeReplies": False, "channelMentions": "Off"},
 }
+MAX_IMAGE = 10 * 2**20  # bytes: a larger image is refused before it is read
+IMAGE_HEAD = 2**20  # what a dry run reads of an image to learn its type and size
+
+
+def load_image(path: str, whole: bool = True) -> bytes:
+    """The bytes of a local image, or only its first IMAGE_HEAD bytes when not `whole`.
+
+    The file is checked before it is read: it must be a regular file of at most MAX_IMAGE bytes,
+    and an OSError becomes a CotillaError that does not say why.
+    """
+    p = Path(path).expanduser()
+    try:
+        st = p.stat()
+        if not stat.S_ISREG(st.st_mode):
+            raise CotillaError(f"{path} is not a regular file")
+        if st.st_size > MAX_IMAGE:
+            raise CotillaError(f"{path} is over {MAX_IMAGE // 2**20} MB")
+        with p.open("rb") as f:
+            data = f.read(MAX_IMAGE + 1 if whole else IMAGE_HEAD)
+    except OSError:
+        raise CotillaError(f"cannot read the image {path}") from None
+    if len(data) > MAX_IMAGE:
+        raise CotillaError(f"{path} is over {MAX_IMAGE // 2**20} MB")
+    return data
 
 
 def list_chats(t: Teams, limit: int = 300) -> list[dict]:
@@ -158,15 +183,15 @@ def op_send(
     thread: str | None = None,
     images: list[str] | None = None,
 ) -> dict:
-    """Send text, and PNG or JPEG files shown inline below it (uploaded only when yes)."""
+    """Send text, and PNG or JPEG files shown inline below it (read whole and uploaded only when yes)."""
+    pics: list[tuple[str, bytes, str, int, int]] = []
+    for p in images or []:
+        data = load_image(p, whole=yes)
+        pics.append((p, data, *image_info(data)))
     t = Teams()
     cid = resolve(t, chat, write=True)
     target = thread_id(cid, thread)
     content = body_html(text, raw_html)
-    pics: list[tuple[str, bytes, str, int, int]] = []
-    for p in images or []:
-        data = Path(p).expanduser().read_bytes()
-        pics.append((p, data, *image_info(data)))
     shown = [{"path": p, "type": ct, "width": w, "height": h} for p, _, ct, w, h in pics]
     if not yes:
         return {"dryRun": True, "to": target, "html": content, "images": shown}
@@ -212,10 +237,10 @@ def op_open_chat(user: str) -> str:
 
 def op_picture(chat: str, file: str, yes: bool = False) -> dict:
     """Set a group chat's picture (the user must be its admin). Everyone sees it: a dry run unless yes."""
+    data = load_image(file, whole=yes)
+    ctype, w, h = image_info(data)
     t = Teams()
     cid = resolve(t, chat, write=True)
-    data = Path(file).expanduser().read_bytes()
-    ctype, w, h = image_info(data)
     out = {"chat": cid, "file": file, "type": ctype, "width": w, "height": h}
     if not yes:
         return {"dryRun": True, **out}
