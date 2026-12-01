@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import stat
+import threading
 import time
 
 import msal
@@ -275,3 +276,57 @@ def test_login_reports_a_refused_login(app):
     app.result = {"error": "authorization_declined", "error_description": "the user said no"}
     with pytest.raises(CotillaError, match="login failed: authorization_declined: the user said no"):
         auth.login()
+
+
+def test_parallel_token_calls_serialise(app):
+    """While one thread refreshes, a second one waits for it instead of refreshing beside it."""
+    app.accounts = [ACCOUNT]
+    app.result = {"access_token": "aad", "id_token_claims": {"oid": "o"}}
+    inside = threading.Event()
+    second = threading.Event()
+    active: list[int] = []
+    peak: list[int] = []
+    silent = app.acquire_token_silent
+
+    def slow(scopes, account):
+        active.append(1)
+        peak.append(len(active))
+        inside.set()
+        second.wait(1)  # the other thread has started and would run now if nothing held it
+        threading.Event().wait(0.05)
+        active.pop()
+        return silent(scopes, account)
+
+    app.acquire_token_silent = slow
+    first = threading.Thread(target=auth.token)
+    first.start()
+    assert inside.wait(1)
+    other = threading.Thread(target=lambda: (second.set(), auth.token()))
+    other.start()
+    first.join(2)
+    other.join(2)
+    assert len(app.scopes) == 2
+    assert max(peak) == 1
+
+
+def test_parallel_skype_calls_fetch_once(monkeypatch):
+    """Two threads that find no skype token ask authsvc once: the second reads what the first wrote."""
+    calls: list[int] = []
+    started = threading.Event()
+
+    def slow_authz():
+        calls.append(1)
+        started.set()
+        threading.Event().wait(0.05)
+        return AUTHZ_REPLY
+
+    monkeypatch.setattr(auth, "authz", slow_authz)
+    got: list[str] = []
+    threads = [threading.Thread(target=lambda: got.append(auth.skype()["token"])) for _ in range(2)]
+    threads[0].start()
+    assert started.wait(1)
+    threads[1].start()
+    for t in threads:
+        t.join(2)
+    assert calls == [1]
+    assert got == ["fresh", "fresh"]

@@ -1,12 +1,17 @@
 """The login: MSAL with the Teams desktop public client, then the skype token from authsvc.
 
 The MSAL token cache (config.TOKEN) holds the refresh token for the whole account. The skype
-token and the regional service URLs are cached in config.SKYPE until near expiry.
+token and the regional service URLs are cached in config.SKYPE until near expiry. Both files are
+written atomically and owner-only, and one lock keeps the threads of one process from refreshing
+them at the same time.
 """
 
 import base64
+import functools
 import json
+import threading
 import time
+from collections.abc import Callable
 
 import msal
 import requests
@@ -19,6 +24,22 @@ SKYPE_SCOPE = "https://api.spaces.skype.com/.default"
 CSA_SCOPE = "https://chatsvcagg.teams.microsoft.com/.default"
 UIS_SCOPE = "https://uis.teams.microsoft.com/.default"
 AUTHZ = "https://teams.microsoft.com/api/authsvc/v1.0/authz"
+
+
+# One lock for the caches: the MCP server runs each tool call in a worker thread, so two calls can
+# refresh at once. It is reentrant because skype() asks token() through authz().
+_LOCK = threading.RLock()
+
+
+def _locked[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Run `fn` holding the cache lock, so one thread at a time reads, refreshes and writes the caches."""
+
+    @functools.wraps(fn)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        with _LOCK:
+            return fn(*args, **kwargs)
+
+    return run
 
 
 def _authority() -> str:
@@ -38,6 +59,7 @@ def _save(cache: msal.SerializableTokenCache) -> None:
         config.write_private(config.TOKEN, cache.serialize())
 
 
+@_locked
 def token(scope: str = SKYPE_SCOPE) -> dict:
     """An access token for one resource, from the cached login, with the account's identity claims.
 
@@ -100,6 +122,7 @@ def _cached_skype() -> dict | None:
     return s if isinstance(s, dict) else None
 
 
+@_locked
 def skype() -> dict:
     """{token, chat, nss, region, me, name, upn}: the skype token and regional services, cached until near expiry."""
     s = _cached_skype()
@@ -124,6 +147,7 @@ def skype() -> dict:
     return s
 
 
+@_locked
 def login() -> str:
     config.TOKEN.unlink(missing_ok=True)
     config.SKYPE.unlink(missing_ok=True)
