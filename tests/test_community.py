@@ -54,3 +54,9 @@ def test_blank_issues_are_off_and_security_goes_private():
     config = load("ISSUE_TEMPLATE/config.yml")
     assert config["blank_issues_enabled"] is False
     assert any(link["url"].endswith("/security/advisories/new") for link in config["contact_links"])
+
+
+def test_the_pull_request_template_asks_for_tests_and_invented_ids():
+    text = (GITHUB / "pull_request_template.md").read_text()
+    for item in ("just check", "invented", "COTILLA_EXPERIMENTAL", "CHANGELOG.md", "Conventional Commits"):
+        assert item in text, item
