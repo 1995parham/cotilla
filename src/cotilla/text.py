@@ -137,6 +137,63 @@ def is_mine(m: dict, me: str | None) -> bool:
     return bool(me) and (m.get("from") or "").endswith(me or "")
 
 
+MEDIA = {"Media_GenericFile": "file", "Media_CallRecording": "recording", "Media_Card": "card"}
+
+
+def ams_images(content: str | None) -> list[str]:
+    """The URLs of the inline images (AMS objects) of a message's HTML."""
+    tags = IMG.findall(content or "")
+    return [html.unescape(attr(t, "src")) for t in tags if "/AMSImage" in attr(t, "itemtype") and attr(t, "src")]
+
+
+def call_text(content: str) -> str:
+    """ "[call ended, N min]" from an Event/Call message, or "[call started]"."""
+    if "<ended" not in content and 'type="ended"' not in content:
+        return "[call started]"
+    secs = [float(d) for d in re.findall(r"<duration>([\d.]+)</duration>", content)]
+    return f"[call ended, {round(max(secs, default=0) / 60)} min]"
+
+
+def media_text(k: str, content: str, card: list[str], files: list) -> str:
+    """The text of a file, a recording, a card or other media, whose URIObject holds none for a person."""
+    name = html.unescape(attr(content, "v") or (files[0] if files else "") or "")
+    title = (
+        text_of(m.group(1)).removeprefix("Title: ") if (m := re.search(r"(?is)<Title>(.*?)</Title>", content)) else ""
+    )
+    shown = {
+        "card": "\n".join(card) or "[card]",
+        "file": f"[file: {name or title}]",
+        "recording": f"[recording: {title or name}]",
+    }
+    return shown.get(k, f"[{k}]")
+
+
+def kind_and_text(
+    mtype: str, content: str, text: str, card: list[str], files: list, images: list[str]
+) -> tuple[str, str]:
+    """(kind, text) of a message: what it is, and a text that says so when it has none of its own.
+
+    kind is text, image, file, card, call, recording or media:<subtype>. A card's text comes after
+    the message's own text.
+    """
+    if mtype.startswith("Event/Call"):
+        return "call", call_text(content)
+    sub = mtype.removeprefix("RichText/")
+    if sub.startswith(("Media_", "UriObject")):
+        k = "card" if card else MEDIA.get(sub, f"media:{sub}")
+        return k, media_text(k, content, card, files)
+    text = "\n".join(filter(None, [text, *card]))
+    if card:
+        k = "card"
+    elif images and not text.replace("[image]", "").strip():
+        k, text = "image", text or "[image]"
+    elif files and not text:
+        k, text = "file", f"[file: {', '.join(filter(None, files))}]"
+    else:
+        k = "text"
+    return k, text
+
+
 def simplify_msg(m: dict, me: str | None) -> dict:
     props = m.get("properties") or {}
     files = props.get("files")
@@ -144,8 +201,11 @@ def simplify_msg(m: dict, me: str | None) -> dict:
         files = [f.get("fileName") for f in json.loads(files)] if isinstance(files, str) else []
     except ValueError:
         files = []
-    text = text_of(m.get("content"), m.get("messagetype"))
-    card = card_texts(m.get("content"))
+    content = clean(m.get("content") or "")
+    images = ams_images(content)
+    k, body = kind_and_text(
+        m.get("messagetype") or "", content, text_of(content, m.get("messagetype")), card_texts(content), files, images
+    )
     reactions = reactions_of(props.get("emotions"), me)
     return cleaned(
         {
@@ -155,10 +215,12 @@ def simplify_msg(m: dict, me: str | None) -> dict:
             "mine": is_mine(m, me),
             "created": m.get("originalarrivaltime") or m.get("composetime"),
             "type": m.get("messagetype"),
+            "kind": k,
             "subject": props.get("subject"),
-            "text": "\n".join(card) if card else text,
-            "card": bool(card),
+            "text": body,
+            "card": k == "card",
             "files": files,
+            "images": images,
             "deleted": bool(props.get("deletetime")),
             "edited": bool(props.get("edittime")),
             "reactions": reactions,

@@ -1,6 +1,7 @@
 """Message fidelity: what history and search return is complete, encodable and correctly windowed."""
 
 import asyncio
+import base64
 import json
 
 import pytest
@@ -99,3 +100,65 @@ def test_reply_becomes_a_quote():
 def test_reply_without_a_preview_quotes_its_whole_text():
     quote = '<blockquote itemtype="http://schema.skype.com/Reply"><p>one</p><p>two</p></blockquote>'
     assert text.text_of(f"{quote}<p>yes</p>") == "> one\n> two\nyes"
+
+
+def card(*texts: str) -> str:
+    body = {"type": "AdaptiveCard", "body": [{"type": "TextBlock", "text": t} for t in texts]}
+    return f'<URIObject><Swift b64="{base64.b64encode(json.dumps(body).encode()).decode()}"/></URIObject>'
+
+
+AMS = "https://eu-api.asm.skype.com/v1/objects/0-weu-d1-x/views/imgo"
+PICTURE = f'<p><img src="{AMS}" itemtype="http://schema.skype.com/AMSImage"></p>'
+FILE = (
+    '<URIObject type="File.1" uri="https://example.com/f"><Title>Title: report.pdf</Title>'
+    '<Description> Description: report.pdf</Description><OriginalName v="report.pdf"></OriginalName></URIObject>'
+)
+RECORDING = (
+    '<URIObject type="Video.2/CallRecording.1" uri="https://example.com/r"><Title>Weekly sync</Title></URIObject>'
+)
+CALL = (
+    '<ended/><partlist type="ended" alt=""><part identity="8:orgid:other"><duration>1500.4</duration></part>'
+    '<part identity="8:orgid:me"><duration>1499</duration></part></partlist>'
+)
+
+
+def test_card_and_text_both_kept():
+    s = text.simplify_msg(message(f"<p>see below</p>{card('disk full', 'node-1')}"), ME)
+    assert s["text"] == "see below\ndisk full\nnode-1"
+    assert s["kind"] == "card"
+    assert s["card"] is True
+
+
+@pytest.mark.parametrize(
+    ("mtype", "content", "props", "kind", "shown"),
+    [
+        ("RichText/Html", "<p>hello</p>", {}, "text", "hello"),
+        ("Text", "hello", {}, "text", "hello"),
+        ("RichText/Html", PICTURE, {}, "image", "[image]"),
+        ("RichText/Html", f"<p>look</p>{PICTURE}", {}, "text", "look\n[image]"),
+        ("RichText/Html", "", {"files": json.dumps([{"fileName": "a.csv"}])}, "file", "[file: a.csv]"),
+        ("RichText/Media_GenericFile", FILE, {}, "file", "[file: report.pdf]"),
+        ("RichText/Media_CallRecording", RECORDING, {}, "recording", "[recording: Weekly sync]"),
+        ("RichText/Media_Card", card("deploy done"), {}, "card", "deploy done"),
+        ("RichText/Media_Card", "<URIObject/>", {}, "card", "[card]"),
+        ("RichText/Media_Video", "<URIObject/>", {}, "media:Media_Video", "[media:Media_Video]"),
+        ("RichText/UriObject", "<URIObject/>", {}, "media:UriObject", "[media:UriObject]"),
+        ("Event/Call", CALL, {}, "call", "[call ended, 25 min]"),
+        ("Event/Call", '<partlist type="started" alt=""></partlist>', {}, "call", "[call started]"),
+    ],
+)
+def test_kind_for_media_types(mtype, content, props, kind, shown):
+    s = text.simplify_msg(message(content, mtype, properties=props), ME)
+    assert (s["kind"], s["text"]) == (kind, shown)
+
+
+def test_images_lists_the_ams_urls():
+    s = text.simplify_msg(message(f"{PICTURE}<p><img src='x' alt='a'></p>{PICTURE.replace('imgo', 'imgt')}"), ME)
+    assert s["images"] == [AMS, AMS.replace("imgo", "imgt")]
+
+
+def test_a_file_without_a_name_uses_its_title():
+    s = text.simplify_msg(
+        message("<URIObject><Title>Title: notes.txt</Title></URIObject>", "RichText/Media_GenericFile"), ME
+    )
+    assert s["text"] == "[file: notes.txt]"
