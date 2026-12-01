@@ -168,15 +168,37 @@ def op_chats(unread: bool = False, kind_: str | None = None, query: str | None =
     return chats
 
 
+COMPACT = ("id", "from", "created", "kind", "text", "files", "reactions")  # the fields of a compact message
+
+
+def shorten(m: dict, compact: bool, max_chars: int | None) -> dict:
+    """A message with only the COMPACT fields when `compact`, and its text cut to `max_chars`."""
+    out = {k: m[k] for k in COMPACT} if compact else dict(m)
+    text = out["text"] or ""
+    if max_chars is not None and len(text) > max_chars:
+        out["text"] = text[: max_chars - 1] + "…"
+    return out
+
+
 def op_history(
-    chat: str, since: str | None = None, limit: int = 50, thread: str | None = None, include_deleted: bool = False
+    chat: str,
+    since: str | None = None,
+    limit: int = 50,
+    thread: str | None = None,
+    include_deleted: bool = False,
+    compact: bool = False,
+    max_chars: int | None = None,
 ) -> dict:
     """The last `limit` messages people wrote in one conversation, and its calls, oldest first.
 
     Roster and topic events do not count towards `limit`: the history is read further back until
     `limit` messages are kept or it ends, and `more` says whether older ones remain. A deleted
-    message is left out, or kept as "[deleted]" with `include_deleted`.
+    message is left out, or kept as "[deleted]" with `include_deleted`. With `compact`, a message
+    keeps only the COMPACT fields; with `max_chars`, its text is cut to that many characters, the
+    last of them "…".
     """
+    if max_chars is not None and max_chars < 1:
+        raise CotillaError("max_chars must be at least 1")
     try:
         since = utc(start) if (start := instant(since)) else None
     except ValueError:
@@ -196,7 +218,7 @@ def op_history(
             more = True
             break
         kept.append(m)
-    return {"id": cid, "messages": kept[::-1], "more": more}
+    return {"id": cid, "messages": [shorten(m, compact, max_chars) for m in kept[::-1]], "more": more}
 
 
 def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:
