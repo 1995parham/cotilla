@@ -33,3 +33,14 @@ def test_python_floor_is_312():
 
 def test_sdist_ships_the_tests():
     assert "tests/**" in PYPROJECT["tool"]["uv"]["build-backend"]["source-include"]
+
+
+def test_classifiers_list_every_supported_python():
+    classifiers = PYPROJECT["project"]["classifiers"]
+    pythons = {c.rsplit(" :: ", 1)[1] for c in classifiers if c.startswith("Programming Language :: Python :: 3.")}
+    assert pythons == {"3.12", "3.13", "3.14"}
+    assert not [c for c in classifiers if c.startswith("License ::")], "PEP 639: the license field says it"
+
+
+def test_project_urls():
+    assert set(PYPROJECT["project"]["urls"]) == {"Homepage", "Repository", "Issues", "Changelog"}
