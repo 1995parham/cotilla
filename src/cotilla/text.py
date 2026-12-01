@@ -199,6 +199,19 @@ def is_mine(m: dict, me: str | None) -> bool:
 
 
 MEDIA = {"Media_GenericFile": "file", "Media_CallRecording": "recording", "Media_Card": "card"}
+# The kind of a URIObject (a card, an image, a file, ...), by the first part of its type attribute,
+# such as SWIFT in "SWIFT.1"; any other type is "" (media of no known kind).
+URI_OBJECT = re.compile(r"(?is)^\s*<URIObject\b[^>]*>")
+URI_KINDS = {"swift": "card", "picture": "image", "file": "file", "video": "video", "audio": "audio"}
+
+
+def uri_kind(content: str) -> str | None:
+    """The kind of a message whose content is a URIObject, whatever its message type says ("" for a
+    type it does not know); None for any other content."""
+    m = URI_OBJECT.match(content)
+    if not m:
+        return None
+    return URI_KINDS.get(re.split(r"[./]", attr(m.group(0), "type"))[0].casefold(), "")
 
 
 def ams_images(content: str | None) -> list[str]:
@@ -223,7 +236,8 @@ def media_text(k: str, content: str, card: list[str], files: list) -> str:
     )
     shown = {
         "card": "\n".join(card) or "[card]",
-        "file": f"[file: {name or title}]",
+        "image": "[image]",
+        "file": f"[file: {name or title}]" if name or title else "[file]",
         "recording": f"[recording: {title or name}]",
     }
     return shown.get(k, f"[{k}]")
@@ -255,13 +269,9 @@ def event_text(mtype: str | None) -> str | None:
 
 
 def preview_of(m: dict) -> str:
-    """The text of a conversation's last message: a control event as `event_text`, a call as `call_text`."""
-    mtype = m.get("messagetype") or ""
-    if event := event_text(mtype):
-        return event
-    if mtype.startswith("Event/Call"):
-        return call_text(m.get("content") or "")
-    return text_of(m.get("content"), mtype)
+    """The text of a conversation's last message, as `simplify_msg` reads it: a control event as
+    `event_text`, a call as `call_text`, a card, an image or a file as a short label, never as XML."""
+    return simplify_msg(m, None)["text"] or ""
 
 
 def kind_and_text(
@@ -269,16 +279,19 @@ def kind_and_text(
 ) -> tuple[str, str]:
     """(kind, text) of a message: what it is, and a text that says so when it has none of its own.
 
-    kind is text, image, file, card, call, recording, event (a roster or topic change) or
-    media:<subtype>. A card's text comes after the message's own text.
+    kind is text, image, file, card, call, recording, event (a roster or topic change), video,
+    audio, media (another URIObject) or media:<subtype>. A content that is a URIObject is media,
+    whatever `mtype` says. A card's text comes after the message's own text.
     """
     if event := event_text(mtype):
         return "event", event
     if mtype.startswith("Event/Call"):
         return "call", call_text(content)
     sub = mtype.removeprefix("RichText/")
-    if sub.startswith(("Media_", "UriObject")):
-        k = "card" if card else MEDIA.get(sub, f"media:{sub}")
+    uri = uri_kind(content)
+    media = sub.startswith(("Media_", "UriObject"))
+    if media or uri is not None:
+        k = "card" if card else MEDIA.get(sub) or uri or (f"media:{sub}" if media else "media")
         return k, media_text(k, content, card, files)
     text = "\n".join(filter(None, [text, *card]))
     if card:

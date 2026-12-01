@@ -455,3 +455,66 @@ def test_chronological_breaks_ties_by_id_and_puts_an_unknown_time_first():
         {"id": "y", "created": None},
     ]
     assert [m["id"] for m in text.chronological(rows)] == ["x", "y", "9", "10"]
+
+
+# media: a URIObject is a short label in previews and in message text, never XML
+
+REMIND = "8:orgid:00000000-0000-4000-8000-000000000014"
+REMIND_CARD = (
+    '<URIObject type="SWIFT.1" url_thumbnail="https://example.com/thumb/remind"><Title>Reminder</Title>'
+    "<Description>Card - access it on https://go.skype.com/cards.unsupported.</Description></URIObject>"
+)
+PICTURE = (
+    '<URIObject type="Picture.1" uri="https://example.com/objects/0-x" url_thumbnail="https://example.com/t">'
+    'To view this shared photo, go to: <a href="https://example.com/p">https://example.com/p</a>'
+    '<OriginalName v="photo.png"></OriginalName></URIObject>'
+)
+FILE = (
+    '<URIObject type="File.1" uri="https://example.com/objects/0-y"><Title>Title: plan.pdf</Title>'
+    '<OriginalName v="plan.pdf"></OriginalName></URIObject>'
+)
+VIDEO = '<URIObject type="Video.2/CallRecording" uri="https://example.com/objects/0-z"></URIObject>'
+
+
+@pytest.mark.parametrize("mtype", ["RichText/Html", "Text", "RichText"])
+@pytest.mark.parametrize(
+    ("content", "kind", "shown"),
+    [
+        (REMIND_CARD, "card", "[card]"),
+        (PICTURE, "image", "[image]"),
+        (FILE, "file", "[file: plan.pdf]"),
+        (VIDEO, "video", "[video]"),
+        ('<URIObject type="Thing.1"></URIObject>', "media", "[media]"),
+    ],
+)
+def test_a_uri_object_is_a_short_label_whatever_its_type(mtype, content, kind, shown):
+    msg = raw("1", content, mtype, sender=REMIND) | {"imdisplayname": "Remind"}
+    row = text.simplify_msg(msg, ME)
+    assert (row["kind"], row["text"]) == (kind, shown)
+    conv = {"id": GROUP, "threadProperties": {"topic": "ops"}, "lastMessage": msg}
+    assert text.summarise(conv, ME)["lastText"] == shown
+
+
+@pytest.mark.parametrize(
+    ("mtype", "content", "shown"),
+    [
+        ("RichText/Media_Card", REMIND_CARD, "[card]"),
+        ("RichText/UriObject", PICTURE, "[image]"),
+        ("RichText/Media_GenericFile", FILE, "[file: plan.pdf]"),
+        ("RichText/Media_GenericFile", "<URIObject></URIObject>", "[file]"),
+    ],
+)
+def test_a_media_preview_is_a_short_label(mtype, content, shown):
+    conv = {"id": GROUP, "threadProperties": {"topic": "ops"}, "lastMessage": raw("1", content, mtype)}
+    assert text.summarise(conv, ME)["lastText"] == shown
+
+
+def test_waiting_shows_a_bot_card_as_a_label(monkeypatch, capsys):
+    last = recent(raw("1", REMIND_CARD, "RichText/Media_Card", sender=REMIND), 5) | {"imdisplayname": "Remind"}
+    use(monkeypatch, conversations=[{"id": GROUP, "threadProperties": {"topic": "ops"}, "lastMessage": last}])
+    (row,) = ops.op_waiting()
+    assert (row["lastFrom"], row["lastText"]) == ("Remind", "[card]")
+    cli.main(["waiting"])
+    out = capsys.readouterr().out
+    assert "<URIObject" not in out
+    assert "    Remind: [card]" in out
