@@ -395,8 +395,44 @@ def reorder(order: list[str], first: list[str]) -> list[str]:
     return quick + [f for f in first if f in order] + rest
 
 
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
+LT = re.compile(r"<(?![a-z][a-z0-9+.-]*:[^\s<>]*>)", re.IGNORECASE)  # every "<" but an autolink's
+
+
+def escape_html(text: str) -> str:
+    """Markdown with each "<" outside code written as "&lt;", so `List<String>` stays text, not a tag.
+
+    Code fences and code spans are left alone, since markdown escapes them itself, and so is an
+    autolink such as <https://example.com>.
+    """
+    out, fence = [], ""
+    for line in text.splitlines(keepends=True):
+        m = FENCE.match(line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = ""
+            out.append(line)
+        elif m:
+            fence = m.group(1)
+            out.append(line)
+        else:
+            parts, at = [], 0
+            for span in CODE_SPAN.finditer(line):
+                parts += [LT.sub("&lt;", line[at : span.start()]), span.group(0)]
+                at = span.end()
+            out.append("".join([*parts, LT.sub("&lt;", line[at:])]))
+    return "".join(out)
+
+
 def body_html(text: str, raw_html: bool = False) -> str:
-    return text if raw_html else markdown.markdown(text, extensions=["fenced_code", "tables", "nl2br"])
+    """The HTML a message is sent as: markdown, whose raw HTML is shown as text, or `text` as it is.
+
+    Only `raw_html` lets HTML through, and it goes out unsanitised.
+    """
+    if raw_html:
+        return text
+    return markdown.markdown(escape_html(text), extensions=["fenced_code", "tables", "nl2br"])
 
 
 def thread_id(conv: str, thread: str | None) -> str:

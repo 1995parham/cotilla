@@ -192,3 +192,36 @@ def test_cli_history_passes_deleted(monkeypatch):
     monkeypatch.setattr(cli, "op_history", lambda *a: seen.append(a) or {"messages": []})
     cli.main(["history", "--chat", "x", "--deleted"])
     assert seen == [("x", None, 50, None, True)]
+
+
+def test_markdown_escapes_angle_words():
+    out = text.body_html("Use List<String> and Map<K,V> here")
+    assert out == "<p>Use List&lt;String&gt; and Map&lt;K,V&gt; here</p>"
+
+
+def test_markdown_drops_no_raw_html():
+    out = text.body_html('hi <img src="https://tracker.example/p.gif"> <b>x</b>')
+    assert "<img" not in out
+    assert "<b>" not in out
+    assert "&lt;img" in out
+
+
+def test_markdown_keeps_code_spans_and_fences():
+    out = text.body_html("call `f<T>()` then\n\n```java\nList<String> xs;\n```\n\n~~~\na < b\n~~~")
+    assert "<code>f&lt;T&gt;()</code>" in out
+    assert "List&lt;String&gt; xs;" in out
+    assert "a &lt; b" in out
+    assert "&amp;lt;" not in out
+
+
+def test_markdown_keeps_autolinks():
+    assert '<a href="https://example.com">https://example.com</a>' in text.body_html("see <https://example.com>")
+
+
+def test_markdown_still_renders_markdown():
+    out = text.body_html("**bold** > not a tag")
+    assert out == "<p><strong>bold</strong> &gt; not a tag</p>"
+
+
+def test_raw_html_goes_out_as_it_is():
+    assert text.body_html("<b>x</b>", raw_html=True) == "<b>x</b>"
