@@ -27,6 +27,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `search` returns `{hits, total, truncated, skipped}` and skips a chat it cannot read instead of failing.
 - `read` returns `{read, skipped, upTo}` and names the chats it could not mark read.
 - `history --limit` counts only the messages it returns, and says when older ones remain.
+- `mentions` returns only mentions, also from the activity feed: `--kind` (MCP `kinds`) or `--all` adds replies and reactions, and each row's `kind` is `mention`, `reply` or `reaction`, with the feed's own type in `activity`.
 
 ### Fixed
 

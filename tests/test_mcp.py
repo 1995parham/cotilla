@@ -113,7 +113,7 @@ TOOL_CALLS = {
     "get": ({"chat": "alerts-prod", "message": "5", "context": 2}, ("alerts-prod", "5", 2)),
     "catchup": ({"section": "On call", "per_chat": 3}, ("On call", 3, True)),
     "replies": ({"chat": "General", "post": "5", "compact": True}, ("General", "5", 50, True, None)),
-    "mentions": ({"days": 3, "limit": 5}, (3, 50, 5)),
+    "mentions": ({"days": 3, "limit": 5}, (3, 50, 5, ("mention",))),
     "search": ({"query": "disk", "limit": 10, "full": True}, ("disk", 14, 50, 10, True)),
     "sections": ({"with_chats": True}, (None, True)),
     "channels": ({"team": "Acme"}, ("Acme",)),

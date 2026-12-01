@@ -15,6 +15,8 @@ from cotilla import config
 from cotilla.auth import login
 from cotilla.errors import CotillaError
 from cotilla.ops import (
+    ACTIVITIES,
+    MENTIONS_ONLY,
     NOTIFY,
     op_alias,
     op_broadcast,
@@ -170,7 +172,8 @@ def print_mentions(found: dict) -> None:
 
 
 def _mentions(args: argparse.Namespace) -> None:
-    emit(op_mentions(args.days, args.chats, args.limit), args.json, print_mentions)
+    kinds = ACTIVITIES if args.all else tuple(args.kind or MENTIONS_ONLY)
+    emit(op_mentions(args.days, args.chats, args.limit, kinds), args.json, print_mentions)
 
 
 def _sections(args: argparse.Namespace) -> None:
@@ -369,6 +372,10 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--days", type=int, default=7)
     s.add_argument("--chats", type=int, default=50, help="how many recent conversations to scan without the feed")
     s.add_argument("--limit", type=int, default=30)
+    s.add_argument(
+        "--kind", action="append", choices=ACTIVITIES, help="mention (default), reply or reaction; repeatable"
+    )
+    s.add_argument("--all", action="store_true", help="mentions, replies and reactions: every kind the feed lists")
     s = reads("sections", "sidebar sections")
     s.add_argument("--name", help="section name substring")
     s.add_argument("--chats", action="store_true", help="list the conversations in each")

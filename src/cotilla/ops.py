@@ -360,7 +360,14 @@ def newest(hits: list[dict], start: datetime) -> list[tuple[datetime, dict]]:
 
 
 FEED = "48:notifications"  # the activity feed: one item per mention, reply or reaction
-ACTIVITIES = ("mention", "reply", "reaction")  # what an activity's type must name for mentions to keep it
+ACTIVITIES = ("mention", "reply", "reaction")  # the kinds of activity, each named in the types it covers
+MENTIONS_ONLY = ("mention",)  # what mentions returns unless asked for more
+
+
+def activity_kind(activity_type: str) -> str | None:
+    """The kind of an activity feed type, such as "reaction" for reactionInChat; None for another type."""
+    folded = activity_type.casefold()
+    return next((a for a in ACTIVITIES if a in folded), None)
 
 
 def feed_row(raw: dict) -> dict | None:
@@ -378,14 +385,16 @@ def feed_row(raw: dict) -> dict | None:
     if not isinstance(activity, dict):
         return None
     what = str(activity.get("activityType") or "")
-    if not any(a in what.casefold() for a in ACTIVITIES):
+    label = activity_kind(what)
+    if label is None:
         return None
     chat, message = activity.get("sourceThreadId"), activity.get("sourceMessageId")
     if not chat or not message:
         return None
     message, post = str(message), activity.get("sourceReplyChainId")
     return {
-        "kind": what,
+        "kind": label,
+        "activity": what,
         "chat": activity.get("sourceThreadTopic"),
         "chatId": chat,
         "id": message,
@@ -421,16 +430,20 @@ def scan_mentions(t: Teams, since: str, chats: int, skipped: list[dict]) -> list
     return rows
 
 
-def op_mentions(days: int = 7, chats: int = 50, limit: int = 30) -> dict:
-    """Who mentioned the user (and, from the feed, who replied or reacted), newest first.
+def op_mentions(days: int = 7, chats: int = 50, limit: int = 30, kinds: tuple[str, ...] = MENTIONS_ONLY) -> dict:
+    """Who mentioned the user (and, from the feed, who replied or reacted when `kinds` asks), newest first.
 
     {"mentions", "source", "truncated", "skipped"}. With COTILLA_EXPERIMENTAL the rows come from the
     activity feed (`source` "feed"); without it, or when the feed cannot be read, from a scan of the
     `chats` most recently active conversations for messages that @mention the user (`source` "scan").
-    Each row is {kind, chat, chatId, id, from, created, text, link}; `text` is the start of the message.
+    Each row is {kind, chat, chatId, id, from, created, text, link}; `text` is the start of the message
+    and `kind` is mention, reply or reaction. `kinds` keeps only the rows of those kinds: mentions
+    alone by default. A feed row also names its feed type in `activity`, such as reactionInChat.
     """
     if limit < 1:
         raise CotillaError("limit must be at least 1")
+    if not kinds or not set(kinds) <= set(ACTIVITIES):
+        raise CotillaError(f"kinds must be some of {', '.join(ACTIVITIES)}")
     t = Teams()
     since = ago(days)
     skipped: list[dict] = []
@@ -443,7 +456,7 @@ def op_mentions(days: int = 7, chats: int = 50, limit: int = 30) -> dict:
     if rows is None:
         rows = scan_mentions(t, since, chats, skipped)
     start = instant(since) or datetime.now(UTC)
-    rows = [r for _, r in newest(rows, start)]
+    rows = [r for _, r in newest(rows, start) if r["kind"] in kinds]
     return {"mentions": rows[:limit], "source": source, "truncated": len(rows) > limit, "skipped": skipped}
 
 

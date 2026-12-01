@@ -171,13 +171,14 @@ FEED = f"{CHAT}/v1/users/ME/conversations/48%3Anotifications/messages"
 def test_mentions_read_the_activity_feed(teams, http, monkeypatch):
     monkeypatch.setattr(ops, "Teams", lambda: teams)
     http.get(FEED, json=json.loads((FIXTURES / "notifications.json").read_text()))
-    r = ops.op_mentions(days=36500)
+    r = ops.op_mentions(days=36500, kinds=ops.ACTIVITIES)
     assert r["source"] == "feed"
     assert r["skipped"] == []
     assert r["truncated"] is False
     assert r["mentions"] == [
         {
             "kind": "mention",
+            "activity": "mention",
             "chat": "General",
             "chatId": "19:general@thread.tacv2",
             "id": "1700000000500",
@@ -187,7 +188,8 @@ def test_mentions_read_the_activity_feed(teams, http, monkeypatch):
             "link": message_link("19:general@thread.tacv2", "1700000000500", parent="1700000000000"),
         },
         {
-            "kind": "reactionInChat",
+            "kind": "reaction",
+            "activity": "reactionInChat",
             "chat": None,
             "chatId": PROD,
             "id": "1700000000004",

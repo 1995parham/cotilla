@@ -70,6 +70,7 @@ Alerts that Power Automate (Workflows) posts arrive as Adaptive Cards, which the
 ```bash
 cotilla catchup --section "Alerts"                               # only the chats of one sidebar section
 cotilla mentions --days 3
+cotilla mentions --all                                           # replies and reactions too (activity feed)
 cotilla get --chat "https://teams.microsoft.com/l/message/…" --context 3
 cotilla replies --chat "General" --post 1795…                    # one channel thread
 cotilla read --chat "alerts-prod"
@@ -77,7 +78,7 @@ cotilla read --chat "alerts-prod"
 
 `catchup` returns, for each unread chat, the messages other people wrote after your read mark, oldest first and at most ten a chat (`--per-chat`); it marks nothing read. `--section` keeps the chats of the sidebar sections whose name contains it. Its messages are compact rows unless `--full`.
 
-`mentions` lists who @mentioned you in the last week (`--days`), newest first. It scans the recently active chats for messages whose mentions name your account; with `COTILLA_EXPERIMENTAL=1` it reads the Teams activity feed instead, which also lists replies and reactions, and falls back to the scan when the feed cannot be read. Every message row also lists its `mentions` and whether one of them is you (`mentionsMe`).
+`mentions` lists who @mentioned you in the last week (`--days`), newest first. It scans the recently active chats for messages whose mentions name your account; with `COTILLA_EXPERIMENTAL=1` it reads the Teams activity feed instead, and falls back to the scan when the feed cannot be read. The feed also lists replies and reactions to your messages, which `mentions` leaves out unless asked: `--kind reply` or `--kind reaction` (repeatable) adds them, `--all` takes every kind, and the MCP tool takes the same as `kinds`. Each row's `kind` is `mention`, `reply` or `reaction`, and a feed row names the feed's own type in `activity` (`reactionInChat`, say). Every message row also lists its `mentions` and whether one of them is you (`mentionsMe`).
 
 Every message and search hit carries a `link` that opens it in Teams, and every `--chat` takes such a link. `get` shows one message, by a chat and its id or by its link alone, with `--context N` messages on each side. In a channel's history each post has a `replyCount`, the replies to it among the messages read, and a reply names its post in `postId`; `replies` reads one post's thread.
 

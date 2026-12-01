@@ -9,7 +9,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import CHAT, ME, RecordingTeams
 
-from cotilla import cli, ops, text
+from cotilla import cli, config, ops, text
+from cotilla.errors import CotillaError
 from cotilla.text import utc
 
 GROUP = "19:0123456789abcdef0123456789abcdef@thread.v2"
@@ -193,3 +194,101 @@ def test_an_event_in_history_is_an_event():
 def test_a_call_preview_is_the_call():
     conv = {"id": GROUP, "lastMessage": event("Event/Call", '<partlist type="started"/>')}
     assert text.summarise(conv, ME)["lastText"] == "[call started]"
+
+
+# mentions: the activity feed also lists reactions, which are not mentions
+
+ONE = "19:00000000-0000-4000-8000-000000000011_00000000-0000-4000-8000-000000000099@unq.gbl.spaces"
+FEED = f"{CHAT}/v1/users/ME/conversations/48%3Anotifications/messages"
+
+
+def activity(mid: str, kind: str, chat: str, who: str, topic: str | None = None) -> dict:
+    """An activity feed item as the live feed returned it, its activity as JSON in a string."""
+    body = {
+        "activityType": kind,
+        "activitySubtype": "person" if kind == "mention" else "",
+        "activityTimestamp": f"2026-11-30T09:{int(mid):02d}:00.000Z",
+        "sourceThreadId": chat,
+        "sourceMessageId": int(f"17960994813{mid:>02}"),
+        "sourceUserImDisplayName": who,
+        "messagePreview": f"preview {mid}",
+        **({"sourceThreadTopic": topic} if topic else {}),
+    }
+    return {
+        "id": mid,
+        "messagetype": "Text",
+        "content": "",
+        "imdisplayname": "Activity",
+        "from": f"{CHAT}/v1/users/ME/contacts/28:00000000-0000-4000-8000-000000000003",
+        "originalarrivaltime": f"2026-11-30T09:{int(mid):02d}:01.000Z",
+        "properties": {"activity": json.dumps(body)},
+    }
+
+
+FEED_ITEMS = [
+    activity("4", "reactionInChat", ONE, "Ada Example"),
+    activity("3", "mention", GROUP, "Bo Example", topic="ops"),
+    activity("2", "replyToReply", GROUP, "Bo Example", topic="ops"),
+    activity("1", "reactionInChat", GROUP, "Cy Example", topic="ops"),
+]
+
+
+@pytest.fixture
+def feed(teams, http, monkeypatch):
+    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+    monkeypatch.setattr(ops, "Teams", lambda: teams)
+    http.get(FEED, json={"messages": FEED_ITEMS, "_metadata": {}})
+
+
+@pytest.mark.usefixtures("feed")
+def test_mentions_from_the_feed_are_only_mentions_by_default():
+    r = ops.op_mentions(days=36500)
+    assert [(m["kind"], m["activity"], m["from"]) for m in r["mentions"]] == [("mention", "mention", "Bo Example")]
+
+
+@pytest.mark.usefixtures("feed")
+def test_mentions_take_the_kinds_to_return():
+    rows = ops.op_mentions(days=36500, kinds=("reaction", "reply"))["mentions"]
+    assert [(m["kind"], m["activity"]) for m in rows] == [
+        ("reaction", "reactionInChat"),
+        ("reply", "replyToReply"),
+        ("reaction", "reactionInChat"),
+    ]
+
+
+@pytest.mark.usefixtures("feed")
+def test_cli_mentions_all_labels_each_kind(capsys):
+    cli.main(["mentions", "--days", "36500", "--all"])
+    kinds = [line.split()[2] for line in capsys.readouterr().out.splitlines() if line.startswith("[")]
+    assert kinds == ["reaction", "mention", "reply", "reaction"]
+
+
+def test_cli_mentions_passes_the_kinds(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        cli, "op_mentions", lambda *a: seen.append(a) or {"mentions": [], "truncated": False, "skipped": []}
+    )
+    cli.main(["mentions"])
+    cli.main(["mentions", "--kind", "reply", "--kind", "mention"])
+    cli.main(["mentions", "--all"])
+    assert [a[3] for a in seen] == [("mention",), ("reply", "mention"), ("mention", "reply", "reaction")]
+
+
+@pytest.mark.parametrize("kinds", [(), ("like",)])
+def test_mentions_refuse_an_unknown_kind(kinds):
+    with pytest.raises(CotillaError, match="kinds must be some of mention, reply, reaction"):
+        ops.op_mentions(kinds=kinds)
+
+
+def test_the_scan_is_unchanged_and_lists_mentions(monkeypatch):
+    tagged = raw("5", "<p>Me look</p>", properties={"mentions": json.dumps([{"mri": ME, "displayName": "Me"}])})
+    conv = {
+        "id": GROUP,
+        "threadProperties": {"topic": "ops"},
+        "lastMessage": tagged | {"originalarrivaltime": utc(datetime.now(UTC))},
+    }
+    use(monkeypatch, conversations=[conv], messages={GROUP: [tagged | {"originalarrivaltime": utc(datetime.now(UTC))}]})
+    r = ops.op_mentions()
+    assert r["source"] == "scan"
+    assert [(m["kind"], m["chat"], m["id"]) for m in r["mentions"]] == [("mention", "ops", "5")]
+    assert ops.op_mentions(kinds=("reaction",))["mentions"] == []
