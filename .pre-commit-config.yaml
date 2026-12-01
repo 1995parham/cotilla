@@ -1,0 +1,29 @@
+---
+# Each hook repository is pinned by commit; `pre-commit autoupdate --freeze` moves them.
+repos:
+    - repo: https://github.com/astral-sh/ruff-pre-commit
+      rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # frozen: v0.17.6
+      hooks:
+          - id: ruff-check
+            args: [--fix]
+          - id: ruff-format
+
+    - repo: https://github.com/astral-sh/uv-pre-commit
+      rev: 81f5f4cd875cc74ecfdfae601ae47d3fd200ad8d # frozen: 0.13.10
+      hooks:
+          - id: uv-lock
+
+    - repo: https://github.com/pre-commit/pre-commit-hooks
+      rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+      hooks:
+          - id: check-added-large-files
+          - id: check-json
+          - id: check-merge-conflict
+          - id: check-toml
+          - id: check-yaml
+          - id: detect-private-key
+
+    - repo: https://github.com/gitleaks/gitleaks
+      rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+      hooks:
+          - id: gitleaks

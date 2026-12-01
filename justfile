@@ -41,3 +41,7 @@ build:
 # Serve the MCP tools over stdio from this checkout.
 mcp:
     uv run cotilla mcp
+
+# Install the pre-commit hooks of .pre-commit-config.yaml into this clone (once per clone).
+hooks:
+    uvx pre-commit install
