@@ -83,8 +83,29 @@ def test_token_without_an_account_says_not_logged_in():
 
 def test_token_without_an_access_token_says_not_logged_in(app):
     app.accounts = [ACCOUNT]
-    app.result = {"error": "invalid_grant"}
+    app.result = {}
     with pytest.raises(CotillaError, match="refresh token expired"):
+        auth.token()
+
+
+def test_token_reports_what_msal_refused(app):
+    app.accounts = [ACCOUNT]
+    app.result = {
+        "error": "invalid_grant",
+        "error_description": "AADSTS70043: The refresh token has expired.\r\nTrace ID: 0\r\nCorrelation ID: 0",
+    }
+    with pytest.raises(CotillaError) as e:
+        auth.token(auth.CSA_SCOPE)
+    assert str(e.value) == (
+        f"MSAL refused a token for {auth.CSA_SCOPE}: invalid_grant: "
+        "AADSTS70043: The refresh token has expired.; run `cotilla login`"
+    )
+
+
+def test_token_reports_an_msal_error_without_a_description(app):
+    app.accounts = [ACCOUNT]
+    app.result = {"error": "interaction_required"}
+    with pytest.raises(CotillaError, match=r"interaction_required; run `cotilla login`$"):
         auth.token()
 
 

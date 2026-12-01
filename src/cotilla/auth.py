@@ -44,12 +44,21 @@ def token(scope: str = SKYPE_SCOPE) -> dict:
     """An access token for one resource, from the cached login, with the account's identity claims.
 
     A silent refresh does not always return id_token_claims, so they fall back to the cached account.
+    When MSAL refuses the refresh, its error code, the first line of its description and the scope are
+    in the message.
     """
     with network("MSAL", _authority()):
         app, cache = _app()
         accounts = app.get_accounts()
         result = app.acquire_token_silent([scope], account=accounts[0]) if accounts else None
     _save(cache)
+    if result and "error" in result and "access_token" not in result:
+        detail = (result.get("error_description") or "").strip().splitlines()
+        raise CotillaError(
+            f"MSAL refused a token for {scope}: {result['error']}"
+            + (f": {detail[0]}" if detail else "")
+            + "; run `cotilla login`"
+        )
     if not result or "access_token" not in result:
         raise CotillaError("not logged in, or the refresh token expired: run `cotilla login`")
     if not result.get("id_token_claims"):
