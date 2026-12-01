@@ -1,5 +1,7 @@
 # cotilla
 
+<p align="center"><img src="https://raw.githubusercontent.com/1995parham/cotilla/main/.github/banner.svg" alt="cotilla: the neighbour who knows everyone's business. Your Microsoft Teams, from a terminal or an AI agent." width="100%"></p>
+
 [![CI](https://github.com/1995parham/cotilla/actions/workflows/ci.yml/badge.svg)](https://github.com/1995parham/cotilla/actions/workflows/ci.yml)
 [![zizmor](https://github.com/1995parham/cotilla/actions/workflows/zizmor.yml/badge.svg)](https://github.com/1995parham/cotilla/actions/workflows/zizmor.yml)
 [![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2F1995parham%2Fcotilla%2Fmain%2Fpyproject.toml)](pyproject.toml)
