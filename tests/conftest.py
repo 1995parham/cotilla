@@ -166,6 +166,12 @@ class RecordingTeams:
         self.calls.append(("send", conv, content, subject))
         return {"OriginalArrivalTime": 1}
 
+    def edit(self, conv: str, message: str, content: str) -> None:
+        self.calls.append(("edit", conv, message, content))
+
+    def delete(self, conv: str, message: str) -> None:
+        self.calls.append(("delete", conv, message))
+
     def set_property(
         self, conv: str, name: str, value: str, params: dict | None = None, headers: dict | None = None
     ) -> None:

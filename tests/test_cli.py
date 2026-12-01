@@ -40,6 +40,8 @@ MINIMAL = {
     "groups": [],
     "broadcast": ["--group", "on-call", "--text", "hi"],
     "react": ["--chat", "x", "--message", "1"],
+    "edit": ["--chat", "x", "--message", "1", "--text", "hi"],
+    "delete": ["--chat", "x", "--message", "1"],
     "open-chat": ["--user", "x"],
     "picture": ["--chat", "x", "--file", "a.png"],
 }
@@ -64,7 +66,7 @@ def test_every_command_parses(cmd):
     assert args.cmd == cmd
 
 
-@pytest.mark.parametrize("cmd", ["send", "broadcast", "react", "picture"])
+@pytest.mark.parametrize("cmd", ["send", "broadcast", "react", "picture", "edit", "delete"])
 def test_writes_to_people_are_dry_runs_by_default(cmd):
     args = cli.build_parser().parse_args([cmd, *MINIMAL[cmd]])
     assert args.yes is False

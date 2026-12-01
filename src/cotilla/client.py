@@ -175,10 +175,9 @@ class Teams:
             raise CotillaError(f"chatsvc gave no message {message} in {conv}")
         return m
 
-    def send(self, conv: str, content: str, subject: str | None = None) -> dict:
-        """Post to a chat, a channel (a new post) or a channel thread (`<channel>;messageid=<post>`)."""
-        props = {"importance": "", **({"subject": subject} if subject else {})}
-        body = {
+    def _body(self, content: str, props: dict) -> dict:
+        """A message as the chat service takes it, from the user, as HTML."""
+        return {
             "content": content,
             "messagetype": "RichText/Html",
             "contenttype": "text",
@@ -186,7 +185,22 @@ class Teams:
             "imdisplayname": self.sk.get("name") or "",
             "properties": props,
         }
-        return self.call("POST", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages", json=body)
+
+    def send(self, conv: str, content: str, subject: str | None = None) -> dict:
+        """Post to a chat, a channel (a new post) or a channel thread (`<channel>;messageid=<post>`)."""
+        props = {"importance": "", **({"subject": subject} if subject else {})}
+        return self.call(
+            "POST", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages", json=self._body(content, props)
+        )
+
+    def edit(self, conv: str, message: str, content: str) -> None:
+        """Replace the text of one of the user's messages. Experimental, like `message`."""
+        path = f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}"
+        self.call("PUT", path, json={**self._body(content, {}), "skypeeditedid": message})
+
+    def delete(self, conv: str, message: str) -> None:
+        """Delete one of the user's messages; it stays in the history as deleted. Experimental, like `message`."""
+        self.call("DELETE", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}")
 
     def set_property(
         self, conv: str, name: str, value: str, params: dict | None = None, headers: dict | None = None

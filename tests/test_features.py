@@ -448,3 +448,94 @@ def test_until_takes_one_chat_and_not_unread():
         ops.op_read([PROD, "19:b@thread.v2"], until="2")
     with pytest.raises(CotillaError, match="not both"):
         ops.op_read([PROD], until="2", unread=True)
+
+
+# edit and delete
+
+
+def mine_fixture(monkeypatch) -> RecordingTeams:
+    msgs = [raw("1", "<p>teh disk</p>", sender=ME), raw("2", "<p>not mine</p>")]
+    msgs.append(raw("3", "<p>gone</p>", sender=ME, properties={"deletetime": "1"}))
+    return use(monkeypatch, conversations=[conversation(PROD, "alerts-prod")], messages={PROD: msgs})
+
+
+@pytest.mark.usefixtures("experimental")
+def test_edit_is_a_dry_run_until_yes(monkeypatch):
+    fake = mine_fixture(monkeypatch)
+    r = ops.op_edit("alerts-prod", "1", "the disk")
+    assert r["dryRun"] is True
+    assert r["was"] == "teh disk"
+    assert r["html"] == "<p>the disk</p>"
+    assert (r["chat"], r["title"]) == (PROD, "alerts-prod")
+    assert fake.calls == []
+    ops.op_edit("alerts-prod", "1", "the disk", yes=True, confirm=r["confirm"])
+    assert fake.calls == [("edit", PROD, "1", "<p>the disk</p>")]
+
+
+@pytest.mark.usefixtures("experimental")
+def test_delete_is_a_dry_run_until_yes(monkeypatch):
+    fake = mine_fixture(monkeypatch)
+    r = ops.op_delete("alerts-prod", "1")
+    assert r["dryRun"] is True
+    assert r["text"] == "teh disk"
+    assert fake.calls == []
+    ops.op_delete("alerts-prod", "1", yes=True, confirm=r["confirm"])
+    assert fake.calls == [("delete", PROD, "1")]
+
+
+@pytest.mark.usefixtures("experimental")
+@pytest.mark.parametrize(
+    "op",
+    [lambda: ops.op_edit(PROD, "2", "x", yes=True), lambda: ops.op_delete(PROD, "2", yes=True)],
+    ids=["edit", "delete"],
+)
+def test_edit_and_delete_refuse_a_message_that_is_not_mine(monkeypatch, op):
+    fake = mine_fixture(monkeypatch)
+    with pytest.raises(CotillaError, match=r"is from Ada Example: you can \w+ only your own messages"):
+        op()
+    assert fake.calls == []
+
+
+@pytest.mark.usefixtures("experimental")
+def test_edit_refuses_a_deleted_message(monkeypatch):
+    mine_fixture(monkeypatch)
+    with pytest.raises(CotillaError, match="already deleted"):
+        ops.op_edit(PROD, "3", "x")
+
+
+@pytest.mark.usefixtures("experimental")
+def test_edit_confirm_binds_the_text_and_the_message(monkeypatch):
+    fake = mine_fixture(monkeypatch)
+    token = ops.op_edit(PROD, "1", "the disk")["confirm"]
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_edit(PROD, "1", "the disks", yes=True, confirm=token)
+    delete = ops.op_delete(PROD, "1")["confirm"]
+    assert delete != token
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_delete(PROD, "1", yes=True, confirm=token)
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize(
+    "op", [lambda: ops.op_edit(PROD, "1", "x"), lambda: ops.op_delete(PROD, "1")], ids=["edit", "delete"]
+)
+def test_edit_and_delete_are_experimental(op):
+    with pytest.raises(CotillaError, match="COTILLA_EXPERIMENTAL=1"):
+        op()
+
+
+def test_the_edit_request(teams, http):
+    http.put(f"{MSGS}/1", status=200)
+    teams.edit(PROD, "1", "<p>the disk</p>")
+    body = json.loads(http.calls[0].request.body)
+    assert body["content"] == "<p>the disk</p>"
+    assert body["messagetype"] == "RichText/Html"
+    assert body["skypeeditedid"] == "1"
+    assert body["imdisplayname"] == "Me"
+    assert body["clientmessageid"].isdigit()
+
+
+def test_the_delete_request(teams, http):
+    http.delete(f"{MSGS}/1", status=200)
+    teams.delete(PROD, "1")
+    assert http.calls[0].request.method == "DELETE"

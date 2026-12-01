@@ -353,3 +353,20 @@ def test_read_unread(monkeypatch, capsys):
     cli.main(["read", "--chat", "x", "--unread"])
     assert capsys.readouterr().out == "marked unread 19:a@thread.v2\n"
     assert seen == [(["x"], None, True)]
+
+
+def test_edit_prints_the_dry_run(monkeypatch, capsys):
+    r = {"dryRun": True, "chat": "19:a", "title": "a", "message": "1", "was": "teh", "html": "<p>the</p>"}
+    text = out(monkeypatch, capsys, ["edit", "--chat", "a", "--message", "1", "--text", "the"], edit=r)
+    assert text == "DRY RUN — would edit #1 in a (19:a):\n  was: teh\n  now: <p>the</p>\n\nre-run with --yes\n"
+    argv = ["edit", "--chat", "a", "--message", "1", "--text", "the"]
+    text = out(monkeypatch, capsys, argv, edit=r | {"dryRun": False})
+    assert text == "edited #1 in a (19:a):\n  was: teh\n"
+
+
+def test_delete_prints_the_dry_run(monkeypatch, capsys):
+    r = {"dryRun": True, "chat": "19:a", "title": None, "message": "1", "text": "oops"}
+    text = out(monkeypatch, capsys, ["delete", "--chat", "a", "--message", "1"], delete=r)
+    assert text == "DRY RUN — would delete #1 in 19:a:\n  oops\n\nre-run with --yes\n"
+    text = out(monkeypatch, capsys, ["delete", "--chat", "a", "--message", "1"], delete=r | {"dryRun": False})
+    assert text == "deleted #1 in 19:a:\n  oops\n"

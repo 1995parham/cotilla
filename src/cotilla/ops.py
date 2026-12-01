@@ -562,6 +562,57 @@ def op_react(
     return {"dryRun": False, **out}
 
 
+def own_message(t: Teams, cid: str, message: str, verb: str) -> dict:
+    """One of the user's own messages in `cid`, which they may edit or delete; else a CotillaError."""
+    m = find_message(t, cid, message)
+    if not m["mine"]:
+        raise CotillaError(f"message {message} is from {m['from']}: you can {verb} only your own messages")
+    if m["deleted"]:
+        raise CotillaError(f"message {message} is already deleted")
+    return m
+
+
+def op_edit(
+    chat: str, message: str, text: str, yes: bool = False, raw_html: bool = False, confirm: str | None = None
+) -> dict:
+    """Replace the text of one of the user's own messages with markdown (or `raw_html`). Experimental.
+
+    Everyone in the chat sees the change: a dry run unless yes; see op_send.
+    """
+    config.require_experimental("edit")
+    t = Teams()
+    x = target_of(t, chat)
+    cid = x["id"]
+    m = own_message(t, cid, message, "edit")
+    content = body_html(text, raw_html)
+    out = {"chat": cid, "title": x["title"], "kind": x["kind"], "message": message, "was": (m["text"] or "")[:300]}
+    token = confirm_token("edit", cid, message, content)
+    if not yes:
+        return {"dryRun": True, **out, "html": content, "confirm": token}
+    check_confirm(confirm, token)
+    t.edit(cid, message, content)
+    return {"dryRun": False, **out}
+
+
+def op_delete(chat: str, message: str, yes: bool = False, confirm: str | None = None) -> dict:
+    """Delete one of the user's own messages. Experimental, and it cannot be undone from cotilla.
+
+    A dry run unless yes; see op_send.
+    """
+    config.require_experimental("delete")
+    t = Teams()
+    x = target_of(t, chat)
+    cid = x["id"]
+    m = own_message(t, cid, message, "delete")
+    out = {"chat": cid, "title": x["title"], "kind": x["kind"], "message": message, "text": (m["text"] or "")[:300]}
+    token = confirm_token("delete", cid, message)
+    if not yes:
+        return {"dryRun": True, **out, "confirm": token}
+    check_confirm(confirm, token)
+    t.delete(cid, message)
+    return {"dryRun": False, **out}
+
+
 def op_open_chat(user: str, yes: bool = False, confirm: str | None = None) -> dict:
     """The one-on-one chat with a person (object id or MRI), created when missing; sends nothing.
 

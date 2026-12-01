@@ -21,6 +21,8 @@ from cotilla.ops import (
     op_catchup,
     op_channels,
     op_chats,
+    op_delete,
+    op_edit,
     op_get,
     op_groups,
     op_history,
@@ -217,6 +219,18 @@ def _react(args: argparse.Namespace) -> None:
     print(f"DRY RUN — would {line}\n\nre-run with --yes" if r["dryRun"] else f"done: {line}")
 
 
+def _edit(args: argparse.Namespace) -> None:
+    r = op_edit(args.chat, args.message, args.text, args.yes, args.html)
+    line = f"#{r['message']} in {named(r, 'chat')}:\n  was: {r['was']}"
+    print(f"DRY RUN — would edit {line}\n  now: {r['html']}\n\nre-run with --yes" if r["dryRun"] else f"edited {line}")
+
+
+def _delete(args: argparse.Namespace) -> None:
+    r = op_delete(args.chat, args.message, args.yes)
+    line = f"#{r['message']} in {named(r, 'chat')}:\n  {r['text']}"
+    print(f"DRY RUN — would delete {line}\n\nre-run with --yes" if r["dryRun"] else f"deleted {line}")
+
+
 def _open_chat(args: argparse.Namespace) -> None:
     r = op_open_chat(args.user, args.yes)
     print(f"DRY RUN — would open the one-on-one with {r['user']}\n\nre-run with --yes" if r["dryRun"] else r["id"])
@@ -276,6 +290,8 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "broadcast": _broadcast,
     "send": _send,
     "react": _react,
+    "edit": _edit,
+    "delete": _delete,
     "open-chat": _open_chat,
     "picture": _picture,
     "read": _read,
@@ -357,6 +373,16 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--message", required=True, help="message id, as history prints it after #")
     s.add_argument("--emoji", default="like", help="like, heart, laugh, surprised, sad, angry, or the emoji")
     s.add_argument("--remove", action="store_true", help="take the reaction back")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("edit", help="change the text of your own message (experimental; dry run without --yes)")
+    s.add_argument("--chat", required=True)
+    s.add_argument("--message", required=True, help="message id, as history prints it after #")
+    s.add_argument("--text", required=True)
+    s.add_argument("--html", action="store_true", help="--text is HTML, sent as it is, unsanitised")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("delete", help="delete your own message (experimental; dry run without --yes)")
+    s.add_argument("--chat", required=True)
+    s.add_argument("--message", required=True, help="message id, as history prints it after #")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
         "open-chat", help="the one-on-one chat with a person, created when missing (dry run without --yes)"
