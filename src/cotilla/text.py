@@ -24,8 +24,28 @@ REACTION_KEY = re.compile(r"[a-z0-9_]+")
 OID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
+def clean(s: str) -> str:
+    """`s` with each lone UTF-16 surrogate (half an emoji that JSON kept) turned into U+FFFD.
+
+    Such a string cannot be encoded as UTF-8, so one of them would break a whole JSON answer.
+    """
+    return s.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def cleaned(o: Any) -> Any:
+    """`o` with `clean` applied to every string in it, through dicts and lists."""
+    if isinstance(o, str):
+        return clean(o)
+    if isinstance(o, dict):
+        return {k: cleaned(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [cleaned(v) for v in o]
+    return o
+
+
 def text_of(content: str | None, mtype: str | None = "RichText/Html") -> str:
     content = content or ""
+    content = clean(content)
     if mtype and "Html" not in mtype and "<" not in content:
         return content.strip()
     content = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>", "\n", content)
@@ -91,21 +111,23 @@ def simplify_msg(m: dict, me: str | None) -> dict:
     text = text_of(m.get("content"), m.get("messagetype"))
     card = card_texts(m.get("content"))
     reactions = reactions_of(props.get("emotions"), me)
-    return {
-        "id": m.get("id"),
-        "from": m.get("imdisplayname") or sender_mri(m),
-        "fromId": sender_mri(m),
-        "mine": is_mine(m, me),
-        "created": m.get("originalarrivaltime") or m.get("composetime"),
-        "type": m.get("messagetype"),
-        "subject": props.get("subject"),
-        "text": "\n".join(card) if card else text,
-        "card": bool(card),
-        "files": files,
-        "deleted": bool(props.get("deletetime")),
-        "edited": bool(props.get("edittime")),
-        "reactions": reactions,
-    }
+    return cleaned(
+        {
+            "id": m.get("id"),
+            "from": m.get("imdisplayname") or sender_mri(m),
+            "fromId": sender_mri(m),
+            "mine": is_mine(m, me),
+            "created": m.get("originalarrivaltime") or m.get("composetime"),
+            "type": m.get("messagetype"),
+            "subject": props.get("subject"),
+            "text": "\n".join(card) if card else text,
+            "card": bool(card),
+            "files": files,
+            "deleted": bool(props.get("deletetime")),
+            "edited": bool(props.get("edittime")),
+            "reactions": reactions,
+        }
+    )
 
 
 def reactions_of(emotions: Any, me: str | None) -> list[dict]:
@@ -220,19 +242,21 @@ def summarise(conv: dict, me: str | None, names: dict[str, str] | None = None) -
     read_ms = int(horizon[1]) if len(horizon) > 1 and horizon[1].isdigit() else 0
     last_ts = last.get("originalarrivaltime") or last.get("composetime")
     last_ms = int(datetime.fromisoformat(last_ts).timestamp() * 1000) if last_ts else 0
-    return {
-        "id": conv["id"],
-        "title": title_of(conv, me, names if names is not None else member_names([conv], me)),
-        "kind": kind(conv),
-        "last": last_ts,
-        "lastFrom": last.get("imdisplayname"),
-        "lastMine": bool(last) and is_mine(last, me),
-        "lastText": text_of(last.get("content"), last.get("messagetype")),
-        "unread": bool(last_ms and last_ms > read_ms and not is_mine(last, me)),
-        "muted": props.get("alerts") == "false",
-        "lastId": last.get("id"),
-        "lastMs": last_ms,
-    }
+    return cleaned(
+        {
+            "id": conv["id"],
+            "title": title_of(conv, me, names if names is not None else member_names([conv], me)),
+            "kind": kind(conv),
+            "last": last_ts,
+            "lastFrom": last.get("imdisplayname"),
+            "lastMine": bool(last) and is_mine(last, me),
+            "lastText": text_of(last.get("content"), last.get("messagetype")),
+            "unread": bool(last_ms and last_ms > read_ms and not is_mine(last, me)),
+            "muted": props.get("alerts") == "false",
+            "lastId": last.get("id"),
+            "lastMs": last_ms,
+        }
+    )
 
 
 def waiting_from(chats: list[dict], since: str, ignore: tuple[str, ...] = ()) -> list[dict]:
