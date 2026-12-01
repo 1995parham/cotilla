@@ -8,7 +8,7 @@ import pytest
 import requests
 from responses import matchers
 
-from cotilla import client, config
+from cotilla import auth, client, config
 from cotilla.client import AMS
 from cotilla.errors import CotillaError
 
@@ -18,10 +18,41 @@ MSGS = f"{CONVS}/19%3Aalerts-prod%40thread.v2/messages"
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def test_401_drops_the_skype_cache(teams, http):
+@pytest.fixture
+def authz(monkeypatch):
+    """authsvc faked: each call hands out the next skype token, fresh-1, fresh-2 …"""
+    calls: list[int] = []
+
+    def fake() -> dict:
+        calls.append(1)
+        return {
+            "tokens": {"skypeToken": f"fresh-{len(calls)}", "expiresIn": 86400},
+            "region": "emea",
+            "regionGtms": {"chatService": CHAT, "userIntelligenceService": "https://nss.example"},
+            "_claims": {"oid": "me"},
+        }
+
+    monkeypatch.setattr(auth, "authz", fake)
+    return calls
+
+
+def test_request_refreshes_skype_on_401_once(teams, http, authz):
+    http.get(CONVS, status=401, match=[matchers.header_matcher({"Authentication": "skypetoken=skype-token"})])
+    http.get(
+        CONVS, json={"conversations": []}, match=[matchers.header_matcher({"Authentication": "skypetoken=fresh-1"})]
+    )
+    assert teams.call("GET", "/v1/users/ME/conversations") == {"conversations": []}
+    assert authz == [1]
+    assert teams.sk["token"] == "fresh-1"
+    assert json.loads(config.SKYPE.read_text())["token"] == "fresh-1"
+
+
+def test_a_second_401_drops_the_cache_and_asks_for_a_login(teams, http, authz):
     http.get(CONVS, status=401)
-    with pytest.raises(CotillaError, match="401"):
+    with pytest.raises(CotillaError, match=r"HTTP 401: .*refresh; run `cotilla login`$"):
         teams.call("GET", "/v1/users/ME/conversations")
+    assert authz == [1]
+    assert len(http.calls) == 2
     assert not config.SKYPE.exists()
 
 

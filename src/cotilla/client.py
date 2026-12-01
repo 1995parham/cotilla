@@ -55,10 +55,19 @@ class Teams:
     """One session against the chat service, CSA and NSS."""
 
     def __init__(self) -> None:
-        self.sk = skype()
         self.s = requests.Session()
-        self.s.headers["Authentication"] = f"skypetoken={self.sk['token']}"
-        self.region = self.sk["chat"].split("//")[1].split(".")[0]
+        self._use(skype())
+
+    def _use(self, sk: dict) -> None:
+        """Take `sk` (from `skype()`) as this session's token and services."""
+        self.sk = sk
+        self.s.headers["Authentication"] = f"skypetoken={sk['token']}"
+        self.region = sk["chat"].split("//")[1].split(".")[0]
+
+    def refresh(self) -> None:
+        """Drop the cached skype token and get a new one from authsvc."""
+        config.SKYPE.unlink(missing_ok=True)
+        self._use(skype())
 
     # chat service
 
@@ -79,8 +88,14 @@ class Teams:
         with network(method, url):
             r = self._send(method, url, **kw)
         if r.status_code == 401:
+            # the cached token was revoked or expired early: a 401 means nothing was done, so ask once more
+            self.refresh()
+            url = self.url(path)
+            with network(method, url):
+                r = self._send(method, url, **kw)
+        if r.status_code == 401:
             config.SKYPE.unlink(missing_ok=True)
-            raise CotillaError("chatsvc -> HTTP 401: skype token rejected; cache dropped, try again")
+            raise CotillaError("chatsvc -> HTTP 401: skype token refused after a refresh; run `cotilla login`")
         if r.status_code >= 400:
             raise CotillaError(f"chatsvc {method} {url} -> HTTP {r.status_code} {r.text[:300]}")
         return r
