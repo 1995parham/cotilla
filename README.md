@@ -24,7 +24,7 @@ cotilla alias --set lead 19:…@unq.gbl.spaces      # name a chat once
 
 ### Finding the right chat
 
-`--chat` takes a conversation id, an alias, or a part of a title. A title that matches several chats stops with the candidates rather than guess. A one-on-one where you wrote last has no title, so name it once with `alias`.
+`--chat` takes a conversation id, an alias, or a title. A read (`history`, `read`, `section`, `notify`) takes a part of a title. A write (`send`, `broadcast`, `react`, `picture`, `show-channel`) takes only the whole title, in any case: a part of a title stops with the candidates even when only one chat matches, so "Sara" never posts to "Sarah Lopez". A title that matches several chats stops with the candidates rather than guess. A chat's title never depends on who wrote last: a one-on-one is named after the other person when cotilla has seen their name in the last message of some chat (otherwise it is "1:1 (unknown)"), and a group or meeting with no topic is "untitled group" or "untitled meeting". Give such a chat an `alias` once, or use its id. `waiting` knows your own last message by your account id, not by your display name.
 
 ### Reading
 
@@ -43,7 +43,7 @@ cotilla section --name "Alerts 🚨" --chat "alerts-prod" --chat "Incidents"
 cotilla section --order "Favorites ⭐" "Team" "Alerts 🚨"
 cotilla notify --chat "alerts-prod" --level mentions   # all | mentions | off
 cotilla channels --team "Alerts"                              # also the channels the team list hides
-cotilla show-channel --chat 19:…@thread.tacv2
+cotilla show-channel --chat 19:…@thread.tacv2               # dry run; add --yes to join
 ```
 
 ### Reactions, images and new chats
@@ -53,11 +53,11 @@ cotilla history --chat "Team" --limit 5                          # each message 
 cotilla react --chat "Team" --message 1795… --emoji 👍           # dry run; add --yes
 cotilla react --chat "Team" --message 1795… --emoji like --remove --yes
 cotilla send --chat "Team" --text "The report:" --image page1.png --image page2.png
-cotilla open-chat --user <entra object id>                       # the one-on-one id, created when missing
+cotilla open-chat --user <entra object id>                       # dry run; --yes returns the id, created when missing
 cotilla picture --chat "Team" --file logo.png                    # dry run; you must be the chat's admin
 ```
 
-`react` takes `like`, `heart`, `laugh`, `surprised`, `sad` and `angry` (or 👍 ❤️ 😆 😮 😢 😡), and passes through any other key of the Teams client, such as `1f440_eyes`. It shows the message it would react to before `--yes`. `--image` takes PNG or JPEG files and shows them below the text, at most 800 pixels wide. `open-chat` sends nothing: it returns the id for `send`, which cannot post to a one-on-one that has never existed.
+`react` takes `like`, `heart`, `laugh`, `surprised`, `sad` and `angry` (or 👍 ❤️ 😆 😮 😢 😡), and passes through any other key of the Teams client, such as `1f440_eyes`. It shows the message it would react to before `--yes`. `--image` takes PNG or JPEG files of at most 10 MB and shows them below the text, at most 800 pixels wide; a dry run reads only the start of each file and uploads nothing. `open-chat` sends no message, but the other person sees the new chat, so it is a dry run until `--yes`; it returns the id for `send`, which cannot post to a one-on-one that has never existed. `show-channel` joins a channel, which adds you to a member list that other people see, so it is a dry run until `--yes` too.
 
 ### Broadcast
 
@@ -66,7 +66,7 @@ cotilla groups                                                     # the groups 
 cotilla broadcast --group on-call --file handover.md --subject "On-call handover"
 ```
 
-`broadcast` sends one message to every chat and channel of a group: an announcement to several teams, or the weekly on-call handover. In a channel it opens a new post, with `--subject` as its title. It is a dry run until `--yes`, and it reports each target on its own, so one channel that refuses the post does not stop the others. The groups live in a private JSON file (`COTILLA_GROUPS`), each a list of chats given as ids, aliases or titles:
+`broadcast` sends one message to every chat and channel of a group: an announcement to several teams, or the weekly on-call handover. In a channel it opens a new post, with `--subject` as its title. It is a dry run until `--yes`, and it reports each target on its own, so one channel that refuses the post does not stop the others. The groups live in a private JSON file (`COTILLA_GROUPS`), each a list of chats given as ids, aliases or whole titles:
 
 ```json
 { "on-call": ["standup-handover"], "announcement": ["engineering", "19:…@thread.v2"] }
@@ -80,7 +80,7 @@ cotilla broadcast --group on-call --file handover.md --subject "On-call handover
 cotilla mcp
 ```
 
-serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`. `send`, `broadcast`, `react` and `picture` are dry runs unless `yes` is true, and the server tells the agent to show the preview and wait for approval. A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback. For Claude Code:
+serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`. A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback. For Claude Code:
 
 ```json
 {
@@ -94,6 +94,17 @@ serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `sea
 }
 ```
 
+#### Writes over MCP
+
+An agent that reads other people's messages can be told by one of them to write somewhere, so the server, not the agent, decides when a write goes out. `send`, `broadcast`, `react`, `picture`, `open_chat` and `show_channel` are dry runs unless `yes` is true. The dry run returns the target's id, title and kind, the exact content, and a `confirm` token, a hash of the operation, the target and the content.
+
+- When the client supports [elicitation](https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation), a call with `yes` makes the server ask the user itself, showing the chat and the exact text, and the write goes out only when the user accepts. A token from the agent does not replace that answer.
+- Otherwise the call with `yes` must pass back the `confirm` token of the dry run the user was shown. The server resolves the chat again and refuses the write when the target or the content changed since the preview.
+
+The command line's `--yes` needs no token, because a person at the terminal reads the dry run.
+
+Two settings narrow what an agent can do. With `COTILLA_READONLY=1` the server offers only the eight read tools (`whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`); use it for an agent that reads chats it should never answer. Images over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take images only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine. The tool descriptions of `history` and `search` mark the message text as untrusted.
+
 ## Credentials — never in this repo
 
 This repository holds **code only**. Configuration comes from the environment:
@@ -105,6 +116,8 @@ This repository holds **code only**. Configuration comes from the environment:
 | `COTILLA_ALIASES` | short names for conversations | `~/.config/cotilla/aliases.json` |
 | `COTILLA_GROUPS` | named lists of chats for `broadcast` | `~/.config/cotilla/groups.json` |
 | `COTILLA_TENANT` | the tenant to sign in to | `organizations` |
+| `COTILLA_READONLY` | `1` serves only the MCP tools that read | off |
+| `COTILLA_UPLOAD_DIR` | the only folder the MCP server sends images from | none: no images over MCP |
 
 The short-lived skype token is kept in `~/.local/state/cotilla/`, in a file of its own for each login: `skype-<profile>.json` with a profile, otherwise `skype-<hash>.json` named by a hash of the token cache's path. Two MCP servers signed in to different accounts, for example `COTILLA_PROFILE=work` and `COTILLA_PROFILE=home`, therefore never overwrite each other's token. Aliases and groups are shared by every profile unless `COTILLA_ALIASES` and `COTILLA_GROUPS` say otherwise. `cotilla logout` removes the current login's caches and the single `skype.json` that older versions kept.
 
