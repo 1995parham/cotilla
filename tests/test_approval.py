@@ -7,7 +7,16 @@ from typing import Any, Literal
 
 import pytest
 from mcp import Client
-from mcp.types import CallToolResult, ElicitResult, TextContent
+from mcp.client.session import ClientSession
+from mcp.types import (
+    CallToolResult,
+    ClientCapabilities,
+    ElicitationCapability,
+    ElicitResult,
+    FormElicitationCapability,
+    TextContent,
+    UrlElicitationCapability,
+)
 
 from cotilla import config, server
 
@@ -118,6 +127,42 @@ def test_elicitation_wins_over_a_token(chats):
     result = call("send", arguments, Answers("decline"), mode="legacy")
     assert result.is_error
     assert chats.calls == []
+
+
+def declare_elicitation(monkeypatch, capability: ElicitationCapability) -> None:
+    """Make the in-process client declare `capability` as its elicitation modes."""
+    build = ClientSession._build_capabilities
+
+    def declared(self: ClientSession, *args: Any, **kwargs: Any) -> ClientCapabilities:
+        return build(self, *args, **kwargs).model_copy(update={"elicitation": capability})
+
+    monkeypatch.setattr(ClientSession, "_build_capabilities", declared)
+
+
+def test_a_client_with_only_url_elicitation_falls_back_to_the_token(chats, monkeypatch):
+    """A form cannot be shown to a client that declares only URL mode, so the token decides."""
+    declare_elicitation(monkeypatch, ElicitationCapability(url=UrlElicitationCapability()))
+    answers = Answers("decline")
+    token = preview({"chat": "alerts-prod", "text": "hi"})["confirm"]
+    arguments = {"chat": "alerts-prod", "text": "hi", "yes": True, "confirm": token}
+    result = call("send", arguments, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == []
+    assert chats.calls == [("send", PROD, "<p>hi</p>", None)]
+
+
+@pytest.mark.parametrize(
+    "capability",
+    [ElicitationCapability(), ElicitationCapability(form=FormElicitationCapability())],
+    ids=["empty, form by default", "form"],
+)
+def test_a_client_with_form_elicitation_is_asked(chats, monkeypatch, capability: ElicitationCapability):
+    declare_elicitation(monkeypatch, capability)
+    answers = Answers("accept")
+    result = call("send", {"chat": "alerts-prod", "text": "hi", "yes": True}, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert len(answers.questions) == 1
+    assert chats.calls == [("send", PROD, "<p>hi</p>", None)]
 
 
 @pytest.mark.usefixtures("chats")

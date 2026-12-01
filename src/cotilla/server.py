@@ -111,12 +111,14 @@ async def _off_loop[R](fn: Callable[..., R], *args: Any, **kwargs: Any) -> R:
 
 
 def _can_elicit(ctx: "Context") -> bool:
-    """Whether the client can show the user a form now: it declares elicitation and can be asked mid-call."""
-    from mcp.types import ClientCapabilities, ElicitationCapability  # noqa: PLC0415
+    """Whether the client can show the user a form now: it declares form elicitation and can be asked mid-call.
 
-    session = ctx.session
-    wanted = ClientCapabilities(elicitation=ElicitationCapability())
-    return session.can_send_request and session.check_client_capability(wanted)
+    An empty elicitation capability means form mode; one that names only `url` cannot show a form.
+    """
+    caps = ctx.client_capabilities
+    modes = caps.elicitation if caps else None
+    form = modes is not None and (modes.form is not None or modes.url is None)
+    return form and ctx.session.can_send_request
 
 
 async def _approve(ctx: "Context", question: str, preview: dict, confirm: str | None) -> str:
