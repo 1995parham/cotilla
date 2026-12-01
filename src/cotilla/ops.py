@@ -121,6 +121,14 @@ SYSTEM_SLACK = 20  # conversations read beyond a limit, for the system ones (the
 CHATS_SCAN = 500  # conversations `chats` reads before it filters, so a filter is not applied to a few
 
 
+def unique(rows: list[dict]) -> list[dict]:
+    """`rows` with only the first row of each conversation id, in their order."""
+    first: dict[str, dict] = {}
+    for x in rows:
+        first.setdefault(x["id"], x)
+    return list(first.values())
+
+
 def list_chats(t: Teams, limit: int = 300) -> list[dict]:
     """The `limit` most recent conversations, newest first, system ones aside.
 
@@ -134,7 +142,9 @@ def list_chats(t: Teams, limit: int = 300) -> list[dict]:
     seen = member_names(convs, me)
     names = load_names() | seen
     chats = [summarise(conv, me, names) for conv in convs]
-    chats = sorted((x for x in chats if x["kind"] != "system"), key=lambda x: x["last"] or "", reverse=True)[:limit]
+    chats = sorted((x for x in chats if x["kind"] != "system"), key=lambda x: x["last"] or "", reverse=True)
+    # the listing pages backwards while chats move to its top, so one can come twice: keep its newest row
+    chats = unique(chats)[:limit]
     unnamed = [x for x in chats if x["kind"] == "oneOnOne" and x["title"] == one_on_one_title(x["id"], me, {})]
     if unnamed:
         seen |= learn_names(t, unnamed, me)
@@ -249,6 +259,7 @@ def match_title(ref: str, rows: list[dict], write: bool, names: Any = lambda x: 
     when there is only one. More than one match fails with the candidates.
     """
     want = ref.casefold()
+    rows = unique(rows)  # two rows of one conversation are one match
     exact = [x for x in rows if any(n.casefold() == want for n in names(x))]
     if len(exact) == 1:
         return exact[0]

@@ -1218,3 +1218,47 @@ def test_since_and_catchup_still_cut_at_the_right_message(monkeypatch):
     assert [m["id"] for m in ops.op_history(GROUP, since=utc(now - timedelta(days=1)))["messages"]] == ["2"]
     (chat,) = ops.op_catchup()["chats"]
     assert [m["id"] for m in chat["messages"]] == ["2"]
+
+
+# one conversation listed twice is one match, never an ambiguity with itself
+
+WARNINGS = "19:0123456789abcdef0123456789abcd04@thread.tacv2"
+
+
+def warnings_channel(at: int = 5) -> dict:
+    return {
+        "id": WARNINGS,
+        "threadProperties": {"topic": "platform-warnings", "groupId": "g"},
+        "lastMessage": recent(raw("1", "<p>disk at 91%</p>"), at),
+    }
+
+
+def test_the_chat_list_never_holds_one_conversation_twice(monkeypatch):
+    # the listing pages backwards while a chat moves to the top, so the service can give it twice
+    group = {"id": GROUP, "threadProperties": {"topic": "ops"}, "lastMessage": recent(raw("2", "hi"), 3)}
+    fake = use(monkeypatch, conversations=[warnings_channel(1), group, warnings_channel(9)])
+    fake._messages = {WARNINGS: [raw("3", "<p>disk at 91%</p>")]}
+    chats = ops.list_chats(ops.Teams())
+    assert [x["id"] for x in chats] == [WARNINGS, GROUP]
+    assert [x["id"] for x in ops.list_chats(ops.Teams(), 1)] == [WARNINGS]
+    assert ops.op_history("platform-warnings")["id"] == WARNINGS
+    assert ops.op_send("platform-warnings", "looking")["to"] == WARNINGS
+
+
+def test_a_channel_in_the_chat_list_and_the_channels_is_one_match(monkeypatch):
+    fake = with_channels(
+        monkeypatch,
+        {WARNINGS: {"team": "19:team-sre", "tenant": "t", "teamName": "SRE", "channel": "platform-warnings"}},
+    )
+    fake._conversations.append(warnings_channel())
+    assert ops.op_history("platform-warnings")["id"] == WARNINGS
+    assert ops.find_chat(ops.Teams(), "SRE / platform-warnings", write=True)["id"] == WARNINGS
+
+
+def test_match_title_counts_rows_of_one_id_once():
+    row = {"id": WARNINGS, "title": "platform-warnings", "kind": "channel"}
+    assert ops.match_title("platform-warnings", [row, dict(row)], write=True) == row
+    assert ops.match_title("platform", [row, dict(row)], write=False) == row
+    other = row | {"id": GROUP}
+    with pytest.raises(CotillaError, match="ambiguous"):
+        ops.match_title("platform-warnings", [row, dict(row), other], write=False)
