@@ -23,3 +23,9 @@ def test_version_has_one_source():
 def test_python_m_cotilla():
     out = subprocess.run([sys.executable, "-m", "cotilla", "--version"], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == f"cotilla {cotilla.__version__}"
+
+
+def test_python_floor_is_312():
+    assert PYPROJECT["project"]["requires-python"] == ">=3.12"
+    assert PYPROJECT["tool"]["ruff"]["target-version"] == "py312"
+    assert PYPROJECT["tool"]["ty"]["environment"]["python-version"] == "3.12"

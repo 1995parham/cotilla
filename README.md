@@ -113,4 +113,4 @@ uv run ty check .
 uv run pytest
 ```
 
-`ruff` lints and formats, `ty` type-checks, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering), broadcast with a fake session, and the wiring of the CLI and the MCP tools, with no Teams account. All four run in CI on every push and pull request. The project targets Python 3.14.
+`ruff` lints and formats, `ty` type-checks, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering), broadcast with a fake session, and the wiring of the CLI and the MCP tools, with no Teams account. All four run in CI on every push and pull request. cotilla needs Python 3.12 or later.

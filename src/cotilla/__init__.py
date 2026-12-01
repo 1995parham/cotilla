@@ -142,7 +142,7 @@ def _cached_name(cache: msal.SerializableTokenCache, account: dict) -> str | Non
         try:
             payload = it["secret"].split(".")[1]
             return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))).get("name")
-        except KeyError, IndexError, ValueError:
+        except (KeyError, IndexError, ValueError):
             continue
     return None
 
