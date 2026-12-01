@@ -39,7 +39,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 ### Security
 
 - The token cache, the skype token and the aliases are written owner-only (0600) and replaced atomically, and a failed login keeps the old one.
-- The skype token is sent only to the chat service's own host.
+- The skype token is sent only to the chat service's host, the Teams media store (AMS) and the notification service (NSS).
 - An image is checked for its type and size before it is read, and over MCP only from `COTILLA_UPLOAD_DIR`.
 - The tool descriptions mark message text as untrusted.
 - Releases go to PyPI by trusted publishing, with attestations and no stored token, from a tag the workflow checks against the package, `server.json` and this changelog.

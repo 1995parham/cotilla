@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import requests
+from conftest import NSS
 from responses import matchers
 
 from cotilla import auth, client, config
@@ -508,3 +509,20 @@ def test_an_ams_connection_error(teams, http, sleeps, answered, method):
     with pytest.raises(CotillaError, match=rf"^{method} as-prod\.asyncgw\.teams\.microsoft\.com: ConnectionError$"):
         teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
     assert sleeps == []
+
+
+@pytest.mark.usefixtures("scoped", "sleeps")
+def test_the_skype_token_goes_only_to_the_chat_service_the_media_store_and_the_notifications(teams, http):
+    """The documented allow-list: the chat host, AMS and NSS see the skype token; CSA does not."""
+    http.get(CONVS, json={"conversations": []})
+    http.get(ams_object(http), json={"view_state": "ready"})
+    http.get(f"{CSA}/v1/teams/users/me/conversationFolders", json={"folderHierarchyVersion": 1})
+    http.post(NSS_CHANNEL)
+    teams.call("GET", "/v1/users/ME/conversations")
+    teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
+    teams.folders()
+    teams.channel_notify("19:team@thread.tacv2", "19:general@thread.tacv2", "t", {})
+    carried = [c.request.url for c in http.calls if any("skype-token" in v for v in c.request.headers.values())]
+    services = {next((s for s in (CHAT, AMS, NSS, CSA) if url.startswith(s)), url) for url in carried}
+    assert len(http.calls) == 6
+    assert services == {CHAT, AMS, NSS}
