@@ -1,0 +1,93 @@
+---
+name: Bug report
+description: A command or an MCP tool does the wrong thing, or fails.
+labels: [bug]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Thank you for the report. This issue is public, so **redact before you paste**: replace every conversation id, message id, tenant id, user id, token, name and message text with an invented one (Acme, alerts-prod, `00000000-0000-4000-8000-000000000001`). Report a security problem through [SECURITY.md](https://github.com/1995parham/cotilla/blob/main/SECURITY.md), never here.
+    - type: input
+      id: version
+      attributes:
+          label: cotilla version
+          description: The output of `cotilla --version`.
+          placeholder: cotilla 0.1.0
+      validations:
+          required: true
+    - type: dropdown
+      id: os
+      attributes:
+          label: Operating system
+          options:
+              - macOS
+              - Linux
+              - Windows
+              - Other
+      validations:
+          required: true
+    - type: input
+      id: python
+      attributes:
+          label: Python version
+          description: The output of `python --version` in the environment cotilla runs in.
+          placeholder: Python 3.13.1
+      validations:
+          required: true
+    - type: dropdown
+      id: tenant
+      attributes:
+          label: Tenant mode
+          description: How you sign in. Do not paste the tenant id.
+          options:
+              - The default (COTILLA_TENANT unset, "organizations")
+              - A tenant id or domain in COTILLA_TENANT
+              - A guest account in another tenant
+      validations:
+          required: true
+    - type: dropdown
+      id: surface
+      attributes:
+          label: Where it happens
+          multiple: true
+          options:
+              - The command line
+              - The MCP server
+      validations:
+          required: true
+    - type: input
+      id: client
+      attributes:
+          label: MCP client
+          description: For an MCP problem, the client and its version.
+          placeholder: Claude Code 2.1.0
+    - type: checkboxes
+      id: settings
+      attributes:
+          label: Settings
+          description: The settings that were on.
+          options:
+              - label: COTILLA_EXPERIMENTAL=1
+              - label: COTILLA_READONLY=1
+              - label: COTILLA_UPLOAD_DIR is set
+              - label: COTILLA_PROFILE is set
+    - type: textarea
+      id: what
+      attributes:
+          label: What happened
+          description: The command or tool call, what it printed or returned, and what you expected instead.
+      validations:
+          required: true
+    - type: textarea
+      id: output
+      attributes:
+          label: Output
+          description: The error line or the redacted output. It is shown as text.
+          render: text
+    - type: checkboxes
+      id: redacted
+      attributes:
+          label: Redaction
+          options:
+              - label: This report holds no real conversation id, tenant id, user id, token, name or message text.
+                required: true

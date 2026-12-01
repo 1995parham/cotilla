@@ -1,0 +1,9 @@
+---
+blank_issues_enabled: false
+contact_links:
+    - name: Report a security problem
+      url: https://github.com/1995parham/cotilla/security/advisories/new
+      about: Report a vulnerability privately; never in a public issue.
+    - name: Read the README
+      url: https://github.com/1995parham/cotilla#readme
+      about: Installing, connecting an MCP client, the settings and the safety model.

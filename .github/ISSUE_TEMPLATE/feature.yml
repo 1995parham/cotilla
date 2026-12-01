@@ -1,0 +1,39 @@
+---
+name: Feature request
+description: Something cotilla should do, on the command line or over MCP.
+labels: [enhancement]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              This issue is public, so use invented names and ids in your examples (Acme, alerts-prod, `00000000-0000-4000-8000-000000000001`).
+    - type: textarea
+      id: problem
+      attributes:
+          label: The problem
+          description: What you want to get done, and why cotilla cannot do it today.
+      validations:
+          required: true
+    - type: textarea
+      id: proposal
+      attributes:
+          label: The proposal
+          description: The command, flag or tool you have in mind, and what it would return.
+      validations:
+          required: true
+    - type: textarea
+      id: route
+      attributes:
+          label: The Teams route
+          description: If you know which request the Teams client makes for this, describe it with invented ids. A route nobody has checked against a live account starts behind COTILLA_EXPERIMENTAL.
+    - type: dropdown
+      id: write
+      attributes:
+          label: Does it write?
+          description: A write (it sends, changes or deletes something other people see) is a dry run first and needs the user's approval over MCP.
+          options:
+              - No, it only reads
+              - It changes only my own settings
+              - Yes, other people see the result
+      validations:
+          required: true

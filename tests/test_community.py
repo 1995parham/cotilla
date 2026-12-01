@@ -18,3 +18,39 @@ def load(name: str) -> dict:
 def test_the_maintainer_owns_everything():
     rules = [line.split() for line in (GITHUB / "CODEOWNERS").read_text().splitlines() if line and line[0] != "#"]
     assert rules == [["*", "@1995parham"]]
+
+
+FORMS = ["ISSUE_TEMPLATE/bug.yml", "ISSUE_TEMPLATE/feature.yml"]
+ELEMENTS = {"markdown", "input", "textarea", "dropdown", "checkboxes"}
+
+
+@pytest.mark.parametrize("name", FORMS)
+def test_issue_forms_have_the_shape_github_reads(name):
+    form = load(name)
+    assert {"name", "description", "body"} <= set(form)
+    assert {element["type"] for element in form["body"]} <= ELEMENTS
+    ids = [element["id"] for element in form["body"] if "id" in element]
+    assert len(ids) == len(set(ids))
+    assert all(element["attributes"].get("label") for element in form["body"] if element["type"] != "markdown")
+
+
+def test_the_bug_form_asks_for_the_version_the_system_and_the_tenant_mode():
+    body = {element.get("id"): element for element in load("ISSUE_TEMPLATE/bug.yml")["body"]}
+    assert "cotilla --version" in body["version"]["attributes"]["description"]
+    for required in ("version", "os", "python", "tenant", "what", "redacted"):
+        assert body[required].get("validations", {}).get("required") or any(
+            option.get("required") for option in body[required]["attributes"].get("options", [])
+        ), required
+
+
+def test_the_forms_ask_for_redaction_and_show_only_invented_ids():
+    for name in FORMS:
+        text = (GITHUB / name).read_text()
+        assert "invented" in text
+        assert "00000000-0000-4000-8000-000000000001" in text
+
+
+def test_blank_issues_are_off_and_security_goes_private():
+    config = load("ISSUE_TEMPLATE/config.yml")
+    assert config["blank_issues_enabled"] is False
+    assert any(link["url"].endswith("/security/advisories/new") for link in config["contact_links"])
