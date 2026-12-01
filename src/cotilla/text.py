@@ -214,7 +214,22 @@ def kind_and_text(
     return k, text
 
 
-def simplify_msg(m: dict, me: str | None) -> dict:
+def post_of(m: dict, conv: str | None = None) -> str | None:
+    """The channel post a reply sits under: from its conversationLink, or from `conv` (`<id>;messageid=<post>`)."""
+    for where in (m.get("conversationLink") or "", conv or ""):
+        if ";messageid=" in where:
+            return where.rsplit(";messageid=", 1)[1]
+    return None
+
+
+def link_of(m: dict, conv: str | None = None) -> str | None:
+    """The Teams link of a message of `conv` (or of the conversation its conversationLink names)."""
+    base = (conv or (m.get("conversationLink") or "").rsplit("/", 1)[-1]).split(";", 1)[0]
+    return message_link(base, m["id"], post_of(m, conv)) if base and m.get("id") else None
+
+
+def simplify_msg(m: dict, me: str | None, conv: str | None = None) -> dict:
+    """A message as a row; `conv`, the conversation it was read from, gives its link."""
     props = m.get("properties") or {}
     files = props.get("files")
     try:
@@ -245,6 +260,7 @@ def simplify_msg(m: dict, me: str | None) -> dict:
             "deleted": deleted,
             "edited": bool(props.get("edittime")),
             "reactions": reactions,
+            "link": link_of(m, conv),
         }
     )
 

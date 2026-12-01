@@ -22,10 +22,12 @@ from cotilla.text import (
     image_info,
     img_tag,
     instant,
+    is_link,
     kind,
     member_names,
     move_actions,
     mri_of,
+    parse_link,
     reaction_key,
     reorder,
     simplify_msg,
@@ -117,13 +119,13 @@ def candidates(chats: list[dict]) -> str:
 def find_chat(t: Teams, ref: str, write: bool = False, chats: list[dict] | None = None) -> dict:
     """The conversation `ref` names, as a row of `list_chats` ({"id", "title", "kind", ...}).
 
-    `ref` is a conversation id, an alias or a title. An id (or an alias of one) is taken as it is,
-    without listing the chats, and its title is then None. A read takes a part of a title, and a
+    `ref` is a conversation id, a message link, an alias or a title. An id (or a link or an alias of
+    one) is taken as it is, without listing the chats, and its title is then None. A read takes a part of a title, and a
     title that matches exactly wins over the others. A write takes only the whole title (case does
     not matter): a partial match fails with its candidates, even when there is only one. `chats`,
     a listing the caller already has, saves listing them again.
     """
-    ref = load_aliases().get(ref, ref)
+    ref = parse_link(ref)[0] if is_link(ref) else load_aliases().get(ref, ref)
     if ref.startswith(("19:", "8:", "48:")):
         return {"id": ref, "title": None, "kind": kind({"id": ref})}
     want = ref.casefold()
@@ -211,7 +213,7 @@ def op_history(
         if n >= max(limit * HISTORY_SCAN, HISTORY_FLOOR):
             more = True  # a long run of events: stop reading rather than page through all of it
             break
-        m = simplify_msg(raw, t.sk.get("me"))
+        m = simplify_msg(raw, t.sk.get("me"), thread_id(cid, thread))
         if not chatty(m, include_deleted):
             continue
         if len(kept) >= limit:
@@ -228,7 +230,7 @@ def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:
 
 def compact_hit(hit: dict, query: str) -> dict:
     """A search hit as a short row: where and when, its kind, and a snippet around the match."""
-    keys = ("chat", "chatId", "id", "from", "created", "kind")
+    keys = ("chat", "chatId", "id", "from", "created", "kind", "link")
     return {**{k: hit[k] for k in keys}, "snippet": snippet(hit["text"], query)}
 
 
@@ -262,7 +264,7 @@ def op_search(query: str, days: int = 14, chats: int = 50, limit: int = 30, full
         found: list[dict] = []
         try:
             for m in islice(t.pages(x["id"], since), SEARCH_DEPTH):
-                s = simplify_msg(m, me)
+                s = simplify_msg(m, me, x["id"])
                 if chatty(s) and q in (s["text"] or "").casefold():
                     found.append({"chat": x["title"], "chatId": x["id"], **s})
         except CotillaError as e:

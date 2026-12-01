@@ -171,6 +171,7 @@ def test_search_snippet_centres_on_match(monkeypatch):
         "created": hit["created"],
         "kind": "text",
         "snippet": snippet(text, "DISK"),
+        "link": "https://teams.microsoft.com/l/message/19%3Aa%40thread.v2/1?context=%7B%22contextType%22%3A%22chat%22%7D",
     }
     assert "the disk is full" in hit["snippet"]
     assert len(hit["snippet"]) <= SNIPPET + 2

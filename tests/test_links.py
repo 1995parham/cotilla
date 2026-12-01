@@ -2,7 +2,7 @@
 
 import pytest
 
-from cotilla import text
+from cotilla import ops, text
 from cotilla.errors import CotillaError
 
 CHAT = "19:alerts-prod@thread.v2"
@@ -55,3 +55,34 @@ def test_a_malformed_link_is_refused(bad):
 def test_is_link():
     assert text.is_link(text.message_link(CHAT, "1"))
     assert not text.is_link(CHAT)
+
+
+def test_a_history_row_carries_its_link():
+    row = text.simplify_msg({"id": "5", "messagetype": "Text", "content": "hi"}, "8:orgid:me", CHAT)
+    assert row["link"] == text.message_link(CHAT, "5")
+
+
+def test_a_thread_row_links_under_its_post():
+    row = text.simplify_msg({"id": "7", "messagetype": "Text", "content": "hi"}, None, f"{CHANNEL};messageid=5")
+    assert text.parse_link(row["link"]) == (CHANNEL, "7", "5")
+
+
+def test_a_reply_read_from_the_channel_names_its_post_from_its_conversation_link():
+    raw = {
+        "id": "7",
+        "messagetype": "Text",
+        "content": "hi",
+        "conversationLink": f"https://emea.ng.msg.teams.microsoft.com/v1/users/ME/conversations/{CHANNEL};messageid=5",
+    }
+    assert text.parse_link(text.simplify_msg(raw, None)["link"]) == (CHANNEL, "7", "5")
+    assert text.parse_link(text.simplify_msg(raw, None, CHANNEL)["link"]) == (CHANNEL, "7", "5")
+
+
+def test_a_row_without_a_conversation_has_no_link():
+    assert text.simplify_msg({"id": "7", "messagetype": "Text", "content": "hi"}, None)["link"] is None
+
+
+def test_a_link_names_its_chat(recording):
+    link = text.message_link(CHAT, "5")
+    assert ops.find_chat(recording, link) == {"id": CHAT, "title": None, "kind": "group"}
+    assert ops.resolve(recording, link, write=True) == CHAT
