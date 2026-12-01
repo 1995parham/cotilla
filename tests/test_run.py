@@ -111,6 +111,15 @@ def test_search_full_and_truncated(monkeypatch, capsys):
     assert printed.err == "1 of 4 matches shown, newest first: raise --limit or narrow --query\n"
 
 
+def test_search_passes_limit_and_full(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(cli, "op_search", lambda *a: seen.append(a) or {"hits": [], "skipped": []})
+    cli.main(["search", "--query", "disk"])
+    cli.main(["search", "--query", "disk", "--days", "3", "--chats", "9", "--limit", "5", "--full"])
+    assert seen == [("disk", 14, 50, 30, False), ("disk", 3, 9, 5, True)]
+    assert capsys.readouterr().out == ""
+
+
 def test_sections(monkeypatch, capsys):
     section = {"name": "On call", "type": "UserCreated", "count": 2, "id": "f1"}
     assert out(monkeypatch, capsys, ["sections"], sections=[section]) == "On call  [UserCreated]  2 item(s)  f1\n"

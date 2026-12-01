@@ -120,7 +120,7 @@ def print_search(found: dict) -> None:
 
 
 def _search(args: argparse.Namespace) -> None:
-    emit(op_search(args.query, args.days, args.chats), args.json, print_search)
+    emit(op_search(args.query, args.days, args.chats, args.limit, args.full), args.json, print_search)
 
 
 def _sections(args: argparse.Namespace) -> None:
@@ -278,6 +278,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--query", required=True)
     s.add_argument("--days", type=int, default=14)
     s.add_argument("--chats", type=int, default=50, help="how many recent conversations to scan")
+    s.add_argument("--limit", type=int, default=30, help="the newest matches to show (default 30)")
+    s.add_argument("--full", action="store_true", help="the whole message of each hit, not a snippet")
     s = reads("sections", "sidebar sections")
     s.add_argument("--name", help="section name substring")
     s.add_argument("--chats", action="store_true", help="list the conversations in each")

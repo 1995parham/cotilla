@@ -76,6 +76,15 @@ def test_a_wrapped_tool_keeps_its_schema():
     assert tools["history"].input_schema["required"] == ["chat"]
 
 
+def test_search_tool_schema_has_limit():
+    tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
+    props = tools["search"].input_schema["properties"]
+    assert set(props) == {"query", "days", "chats", "limit", "full"}
+    assert props["limit"]["default"] == 30
+    assert props["full"]["default"] is False
+    assert "limit" in (tools["search"].description or "")
+
+
 @pytest.mark.usefixtures("teams")
 def test_request_exception_becomes_tool_error():
     """The network guard refuses the conversations request; the client reads which host failed."""
@@ -93,7 +102,7 @@ TOOL_CALLS = {
         {"chat": "alerts-prod", "since": "2026-10-01", "limit": 5},
         ("alerts-prod", "2026-10-01", 5, None, False),
     ),
-    "search": ({"query": "disk"}, ("disk", 14, 50)),
+    "search": ({"query": "disk", "limit": 10, "full": True}, ("disk", 14, 50, 10, True)),
     "sections": ({"with_chats": True}, (None, True)),
     "channels": ({"team": "Acme"}, ("Acme",)),
     "send": ({"chat": "alerts-prod", "text": "hi"}, ("alerts-prod", "hi", False, None, None, UPLOADS)),
@@ -109,7 +118,7 @@ TOOL_CALLS = {
 }
 # what each operation returns, in the shape its tool declares
 RETURNS = {
-    "search": {"hits": [], "skipped": []},
+    "search": {"hits": [], "total": 0, "truncated": False, "skipped": []},
     "read": {"read": [], "skipped": []},
     **{
         key: {}
