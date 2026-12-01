@@ -46,7 +46,7 @@ def cleaned(o: Any) -> Any:
 def text_of(content: str | None, mtype: str | None = "RichText/Html") -> str:
     content = content or ""
     content = clean(content)
-    if mtype and "Html" not in mtype and "<" not in content:
+    if mtype and "Html" not in mtype:  # plain text: a "<" or an "&amp;" in it is what the sender typed
         return content.strip()
     content = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>", "\n", content)
     content = re.sub(r"(?i)<li[^>]*>", "• ", content)
