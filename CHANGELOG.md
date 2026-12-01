@@ -20,7 +20,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 
 ### Changed
 
-- A write over MCP goes out only after the user approved it: through MCP elicitation when the client supports it, otherwise with the `confirm` token of the dry run the user was shown, which binds the exact target and content.
+- A write over MCP is confirmed on the server: through MCP elicitation, which asks the user, when the client supports it, otherwise with the `confirm` token of the dry run, which binds the write to the exact previewed target and content but does not prove that a person saw the preview.
 - `open-chat` and `show-channel` are dry runs until `--yes`, like every other write.
 - A write names its chat only by id, alias, link or whole title; a part of a title stops with the candidates.
 - A one-on-one is named after the other person, never after whoever wrote last.

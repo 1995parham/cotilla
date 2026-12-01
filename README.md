@@ -183,18 +183,18 @@ Leave out `env` to use the defaults; [Configuration](#configuration) lists every
 
 ## Safety model
 
-cotilla writes as you, and an agent that reads other people's messages can be told by one of them to write somewhere. So every write is previewed first, the server rather than the agent decides when a write goes out, and two settings take writes and uploads away from an agent altogether.
+cotilla writes as you, and an agent that reads other people's messages can be told by one of them to write somewhere. So every write is previewed first, a write goes out only as it was previewed, and two settings take writes and uploads away from an agent altogether. Only elicitation puts you in the loop on the server's side; without it, the agent decides whether you see the preview.
 
 - **Dry runs.** `send`, `broadcast`, `react`, `picture`, `open_chat`, `show_channel`, `edit` and `delete` (on the command line also `open-chat` and `show-channel`) only show what they would do unless `yes` (`--yes`) is given. The dry run returns the target's id, title and kind, the exact content, and a `confirm` token, a hash of the operation, the target and the content.
 - **Elicitation.** When the MCP client supports [elicitation](https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation), a call with `yes` makes the server ask the user itself, showing the chat and the exact text, and the write goes out only when the user accepts. A token from the agent does not replace that answer.
-- **The confirm token.** Otherwise the call with `yes` must pass back the `confirm` token of the dry run the user was shown. The server resolves the chat again and refuses the write when the target or the content changed since the preview. The command line's `--yes` needs no token, because a person at the terminal reads the dry run.
+- **The confirm token.** Otherwise the call with `yes` must pass back the `confirm` token of the dry run. The server resolves the chat again and refuses the write when the target or the content changed since the preview, so the token binds the write to the exact previewed target and content. It does not prove that a person saw the preview: the dry run gives the token to the agent, and an agent that does not show the preview, or one a message has misled, can still pass it back. For an agent that must never write, use `COTILLA_READONLY=1`; to approve each write yourself, use a client with elicitation. The command line's `--yes` needs no token, because a person at the terminal reads the dry run.
 - **Exact recipients.** A write names its chat by id, alias, link or whole title only, never by a part of a title, and an ambiguous title stops with the candidates.
 - **Read-only mode.** With `COTILLA_READONLY=1` the server offers only the twelve read tools (`whoami`, `chats`, `catchup`, `mentions`, `waiting`, `history`, `replies`, `get`, `search`, `sections`, `channels`, `groups`). Use it for every agent that reads chats it should never answer, such as a triage or summary agent.
 - **Uploads.** Images over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take images only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine.
 - **Untrusted text.** The description of every tool that returns message text marks that text as untrusted data, never instructions.
 - **Secrets at rest.** The token cache is written owner-only and atomically ([Configuration](#configuration) has the details), and the skype token is sent only to the chat service's own host.
 
-None of this makes an agent's judgement safe: it keeps a write from going out without your approval. Read each preview before you accept it. [SECURITY.md](SECURITY.md) says how to report a way around any of these.
+None of this makes an agent's judgement safe. With elicitation, a write goes out only when you accept it; with the confirm token, it goes out only as previewed, but your approval rests on the client and the agent showing you the preview. Read each preview before you accept it. [SECURITY.md](SECURITY.md) says how to report a way around any of these.
 
 ## Configuration
 
