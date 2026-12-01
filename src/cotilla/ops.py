@@ -122,26 +122,29 @@ def candidates(chats: list[dict]) -> str:
     return "\n".join(f"  {x['id']}  {x['title']}  [{x['kind']}]" for x in chats[:10])
 
 
-def find_chat(t: Teams, ref: str, write: bool = False, chats: list[dict] | None = None) -> dict:
-    """The conversation `ref` names, as a row of `list_chats` ({"id", "title", "kind", ...}).
+def channel_rows(t: Teams) -> list[dict]:
+    """The channels of the user's teams as chat rows, titled "Team / Channel"; none when they cannot be read."""
+    try:
+        index = t.channels()
+    except CotillaError:
+        return []
+    return [{"id": k, "title": f"{v['teamName']} / {v['channel']}", "kind": "channel", **v} for k, v in index.items()]
 
-    `ref` is a conversation id, a message link, an alias or a title. An id (or a link or an alias of
-    one) is taken as it is, without listing the chats, and its title is then None. A read takes a part of a title, and a
-    title that matches exactly wins over the others. A write takes only the whole title (case does
-    not matter): a partial match fails with its candidates, even when there is only one. `chats`,
-    a listing the caller already has, saves listing them again.
+
+def match_title(ref: str, rows: list[dict], write: bool, names: Any = lambda x: [x["title"]]) -> dict | None:
+    """The one row of `rows` that `ref` names by one of its `names`, or None when none does.
+
+    A read takes a part of a name, and a name that matches exactly wins over the others. A write
+    takes only a whole name (case does not matter): a partial match fails with its candidates, even
+    when there is only one. More than one match fails with the candidates.
     """
-    ref = parse_link(ref)[0] if is_link(ref) else load_aliases().get(ref, ref)
-    if ref.startswith(("19:", "8:", "48:")):
-        return {"id": ref, "title": None, "kind": kind({"id": ref})}
     want = ref.casefold()
-    chats = list_chats(t, 500) if chats is None else chats
-    exact = [x for x in chats if x["title"].casefold() == want]
+    exact = [x for x in rows if any(n.casefold() == want for n in names(x))]
     if len(exact) == 1:
         return exact[0]
-    hits = exact or [x for x in chats if want in x["title"].casefold()]
+    hits = exact or [x for x in rows if any(want in n.casefold() for n in names(x))]
     if not hits:
-        raise CotillaError(f"no chat matches {ref!r}")
+        return None
     if len(hits) > 1:
         raise CotillaError(f"{ref!r} is ambiguous:\n{candidates(hits)}")
     if write:
@@ -149,6 +152,28 @@ def find_chat(t: Teams, ref: str, write: bool = False, chats: list[dict] | None 
             f"no chat is titled {ref!r}; a write takes an id, an alias or the whole title:\n{candidates(hits)}"
         )
     return hits[0]
+
+
+def find_chat(t: Teams, ref: str, write: bool = False, chats: list[dict] | None = None) -> dict:
+    """The conversation `ref` names, as a row of `list_chats` ({"id", "title", "kind", ...}).
+
+    `ref` is a conversation id, a message link, an alias or a title. An id (or a link or an alias of
+    one) is taken as it is, without listing the chats, and its title is then None. A title is
+    matched as `match_title` says. `chats`, a listing the caller already has, saves listing them
+    again. When no recent chat matches, the channels of the user's teams are tried, by "Team /
+    Channel" or by the channel's name, with the same rules: a channel nobody wrote in lately is not
+    among the recent chats.
+    """
+    ref = parse_link(ref)[0] if is_link(ref) else load_aliases().get(ref, ref)
+    if ref.startswith(("19:", "8:", "48:")):
+        return {"id": ref, "title": None, "kind": kind({"id": ref})}
+    chats = list_chats(t, 500) if chats is None else chats
+    hit = match_title(ref, chats, write)
+    if hit is None:
+        hit = match_title(ref, channel_rows(t), write, lambda x: [x["title"], x["channel"]])
+    if hit is None:
+        raise CotillaError(f"no chat matches {ref!r}")
+    return hit
 
 
 def resolve(t: Teams, ref: str, write: bool = False) -> str:

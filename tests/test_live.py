@@ -560,3 +560,79 @@ def test_a_long_card_preview_is_shortened():
     assert shown.startswith("Firing 🔗 View in Alertmanager • 🔥 Pod api-7f9c")
     assert shown.endswith("…")
     assert "\n" not in shown
+
+
+# a channel that is not among the recent chats is still found by its name
+
+ONCALLS = "19:0123456789abcdef0123456789abcd01@thread.tacv2"
+ONCALLS_2 = "19:0123456789abcdef0123456789abcd02@thread.tacv2"
+TEAM_CHANNELS = {
+    ONCALLS: {"team": "19:team-sre", "tenant": "t", "teamName": "SRE Public", "channel": "Example oncalls"},
+    ONCALLS_2: {"team": "19:team-data", "tenant": "t", "teamName": "Data", "channel": "Example oncalls"},
+    "19:0123456789abcdef0123456789abcd03@thread.tacv2": {
+        "team": "19:team-sre",
+        "tenant": "t",
+        "teamName": "SRE Public",
+        "channel": "General",
+    },
+}
+
+
+def with_channels(monkeypatch, channels: dict = TEAM_CHANNELS) -> RecordingTeams:
+    group = {"id": GROUP, "threadProperties": {"topic": "ops"}, "lastMessage": raw("1", "hi")}
+    fake = RecordingTeams(
+        conversations=[group], messages={ONCALLS: [raw("2", "<p>handover</p>")]}, channels=dict(channels)
+    )
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    return fake
+
+
+def test_history_finds_a_channel_by_team_and_name(monkeypatch, capsys):
+    with_channels(monkeypatch)
+    assert ops.op_history("SRE Public / Example oncalls")["id"] == ONCALLS
+    assert ops.op_history("sre public / example")["id"] == ONCALLS
+    cli.main(["history", "--chat", "SRE Public / Example oncalls"])
+    assert "handover" in capsys.readouterr().out
+
+
+def test_a_channel_name_that_two_teams_have_is_ambiguous(monkeypatch):
+    with_channels(monkeypatch)
+    with pytest.raises(CotillaError, match="'Example oncalls' is ambiguous") as e:
+        ops.op_history("Example oncalls")
+    assert ONCALLS in str(e.value)
+    assert ONCALLS_2 in str(e.value)
+
+
+def test_a_channel_name_of_one_team_is_found_alone(monkeypatch):
+    with_channels(monkeypatch, {k: v for k, v in TEAM_CHANNELS.items() if k != ONCALLS_2})
+    assert ops.op_history("Example oncalls")["id"] == ONCALLS
+
+
+def test_send_by_channel_name_takes_only_the_whole_name(monkeypatch):
+    fake = with_channels(monkeypatch)
+    r = ops.op_send("SRE Public / Example oncalls", "handover done")
+    assert (r["to"], r["title"], r["kind"]) == (ONCALLS, "SRE Public / Example oncalls", "channel")
+    with pytest.raises(CotillaError, match="a write takes an id, an alias or the whole title"):
+        ops.op_send("SRE Public / Example", "handover done")
+    with pytest.raises(CotillaError, match="ambiguous"):
+        ops.op_send("Example oncalls", "handover done")
+    assert fake.calls == []
+
+
+def test_a_recent_chat_wins_over_a_channel(monkeypatch):
+    with_channels(
+        monkeypatch,
+        TEAM_CHANNELS | {"19:x@thread.tacv2": {"teamName": "T", "channel": "ops"} | {"team": "", "tenant": ""}},
+    )
+    assert ops.find_chat(ops.Teams(), "ops")["id"] == GROUP
+
+
+def test_no_chat_and_no_channel_still_fails(monkeypatch):
+    fake = with_channels(monkeypatch)
+
+    def refuse() -> dict:
+        raise CotillaError("csa -> HTTP 500")
+
+    monkeypatch.setattr(fake, "channels", refuse)
+    with pytest.raises(CotillaError, match="no chat matches 'Example oncalls'"):
+        ops.op_history("Example oncalls")

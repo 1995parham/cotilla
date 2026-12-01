@@ -43,6 +43,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - A card, an image, a file or other media sent as a `URIObject` reads as a short label such as `[card]`, `[image]` or `[file: plan.pdf]` in `chats`, `waiting` and every message, whatever its message type says, never as its XML.
 - `chats` and `waiting` preview a Workflows alert card as the start of its text on one line, as `history` and `catchup` read it, instead of an empty preview; a card inside an HTML message no longer adds its "Card - access it on …" fallback text.
 - `history`, `get`, `replies` and `catchup` order messages by when they arrived, then by id, oldest first, so a quoted reply no longer comes before the message it answers.
+- `--chat` (and the MCP `chat`) finds a channel of your teams that is not among the recent chats by "Team / Channel" or by its name, with the same ambiguity rules, instead of failing with "no chat matches".
 - A table in a message keeps one row a line, its cells separated by " | ", instead of running the cells together.
 
 ### Security
