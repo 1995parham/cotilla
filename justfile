@@ -38,6 +38,10 @@ check: lint cov
 build:
     uv build
 
+# Check that a tag can be released: it, pyproject.toml, server.json and CHANGELOG.md agree (`just release-check v0.1.0`).
+release-check tag:
+    uv run --no-project python .github/scripts/release.py {{ quote(tag) }}
+
 # Serve the MCP tools over stdio from this checkout.
 mcp:
     uv run cotilla mcp
