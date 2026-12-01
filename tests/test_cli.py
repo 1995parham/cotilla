@@ -10,6 +10,7 @@ import asyncio
 import json
 
 import pytest
+from mcp.types import ToolAnnotations
 
 import cotilla
 from cotilla import cli, config, server
@@ -101,15 +102,21 @@ def test_mcp_tools():
 
 
 def test_mcp_tool_annotations():
-    tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
-    assert tools["history"].annotations.read_only_hint is True
-    assert tools["send"].annotations.read_only_hint is False
-    assert tools["send"].annotations.open_world_hint is True
-    assert tools["groups"].annotations.read_only_hint is True
-    assert tools["broadcast"].annotations.open_world_hint is True
-    assert tools["show_channel"].annotations.read_only_hint is False
-    assert tools["react"].annotations.open_world_hint is True
-    assert tools["picture"].annotations.open_world_hint is True
+    tools = {t.name: t.annotations for t in asyncio.run(server.build_server().list_tools())}
+
+    def annotations(name: str) -> ToolAnnotations:
+        a = tools[name]
+        assert a is not None, f"{name} has no annotations"
+        return a
+
+    assert annotations("history").read_only_hint is True
+    assert annotations("send").read_only_hint is False
+    assert annotations("send").open_world_hint is True
+    assert annotations("groups").read_only_hint is True
+    assert annotations("broadcast").open_world_hint is True
+    assert annotations("show_channel").read_only_hint is False
+    assert annotations("react").open_world_hint is True
+    assert annotations("picture").open_world_hint is True
 
 
 def test_react_defaults_to_like():
