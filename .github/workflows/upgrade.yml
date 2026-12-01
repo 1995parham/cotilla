@@ -1,0 +1,43 @@
+---
+# Each week, test against the newest releases the version ranges in pyproject.toml allow,
+# so a new mcp or msal that breaks cotilla shows up here and not in a pull request.
+name: upgrade
+on:
+    schedule:
+        - cron: "17 5 * * 1"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}
+    cancel-in-progress: true
+
+jobs:
+    test:
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Install uv
+              uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+              with:
+                  enable-cache: false
+                  python-version: "3.14"
+
+            - name: Install the newest dependencies
+              run: uv sync --upgrade
+
+            - name: Show what changed in the lock
+              run: git diff --stat uv.lock
+
+            - name: Run ruff, ty and pytest
+              run: |
+                  uv run ruff check .
+                  uv run ty check .
+                  uv run pytest --cov
