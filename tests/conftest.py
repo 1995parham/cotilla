@@ -59,6 +59,7 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "READONLY", False)
     monkeypatch.setattr(config, "EXPERIMENTAL", False)
     monkeypatch.setattr(config, "WORKERS", config.DEFAULT_WORKERS)
+    monkeypatch.setattr(ops, "_NAMELESS", set())
     return home
 
 

@@ -327,6 +327,7 @@ def one_on_one(cid: str, last: dict) -> dict:
 
 
 def test_search_names_a_one_on_one_after_a_message_in_it(monkeypatch):
+    monkeypatch.setattr(ops, "NAME_LOOKUPS", 0)  # the listing reads no chat to learn a name
     msgs = [recent(raw("1", "deploy done?", sender=ADA), 30), recent(raw("2", "deploy is done", sender=MINE), 20)]
     as_me(use(monkeypatch, conversations=[one_on_one(ONE, msgs[-1])], messages={ONE: msgs}))
     assert ops.list_chats(ops.Teams())[0]["title"] == "1:1 with 00000000"
@@ -672,6 +673,7 @@ def jane_chat(monkeypatch, minutes: int = 5, unread: bool = False) -> RecordingT
 
 
 def test_a_one_on_one_is_named_after_the_person_once_history_read_them(monkeypatch, capsys):
+    monkeypatch.setattr(ops, "NAME_LOOKUPS", 0)  # the listing reads no chat to learn a name
     jane_chat(monkeypatch)
     assert ops.op_chats()[0]["title"] == "1:1 with 00000000"
     with pytest.raises(CotillaError, match="no chat matches 'Jane Doe'"):
@@ -1062,3 +1064,89 @@ def test_a_hold_makes_every_thread_of_the_session_wait(teams, http, sleeps):
     assert done == [[]]
     assert len(sleeps) == 1
     assert 4.0 < sleeps[0] <= 5.0
+
+
+# a one-on-one nobody has named yet: the listing reads a page of it to learn the other person's name
+
+REMINDER_BOT = "28:00000000-0000-4000-8000-000000000018"
+BOT_CHAT = "19:00000000-0000-4000-8000-000000000018_00000000-0000-4000-8000-000000000099@unq.gbl.spaces"
+SILENT_CHAT = "19:00000000-0000-4000-8000-000000000019_00000000-0000-4000-8000-000000000099@unq.gbl.spaces"
+
+
+class CountingTeams(RecordingTeams):
+    """Records which chats were read, and fails to read the one named `broken`."""
+
+    def __init__(self, *args, broken: str | None = None, **kw) -> None:
+        super().__init__(*args, **kw)
+        self.broken, self.read = broken, []
+        self.lock = threading.Lock()
+
+    def pages(self, conv: str, since: str | None) -> Iterator[dict]:
+        with self.lock:
+            self.read.append(conv)
+        if conv == self.broken:
+            raise CotillaError("chatsvc GET … -> HTTP 403 not a member")
+        yield from super().pages(conv, since)
+
+
+def unnamed_chats(monkeypatch, broken: str | None = None) -> CountingTeams:
+    """One-on-ones where the user wrote last: with Jane, with a reminder bot, and with someone silent."""
+    jane = recent(raw("1", "<p>can you review?</p>", sender=JANE), 30) | {"imdisplayname": "Jane Doe"}
+    bot = recent(raw("2", REMIND_CARD, "RichText/Media_Card", sender=REMINDER_BOT), 31) | {"imdisplayname": "Remind"}
+    mine = [recent(raw(str(i), "<p>ok</p>", sender=MINE), 10 + i) for i in range(3, 6)]
+    convs = [one_on_one(JANE_CHAT, mine[0]), one_on_one(BOT_CHAT, mine[1]), one_on_one(SILENT_CHAT, mine[2])]
+    messages = {JANE_CHAT: [jane, mine[0]], BOT_CHAT: [bot, mine[1]], SILENT_CHAT: [mine[2]]}
+    fake = CountingTeams(conversations=convs, messages=messages, broken=broken)
+    as_me(fake)
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    return fake
+
+
+def test_the_listing_reads_an_unnamed_one_on_one_to_learn_the_name(monkeypatch, capsys):
+    fake = unnamed_chats(monkeypatch)
+    titles = {x["id"]: x["title"] for x in ops.op_chats()}
+    assert titles == {JANE_CHAT: "Jane Doe", BOT_CHAT: "Remind", SILENT_CHAT: "1:1 with 00000000"}
+    assert sorted(fake.read) == sorted([JANE_CHAT, BOT_CHAT, SILENT_CHAT])
+    assert config.load_names() == {JANE: "Jane Doe", REMINDER_BOT: "Remind"}
+    cli.main(["chats", "--query", "Remind"])
+    assert "Remind  [oneOnOne]" in capsys.readouterr().out
+    assert ops.resolve(ops.Teams(), "Jane Doe") == JANE_CHAT
+
+
+def test_a_named_or_silent_one_on_one_is_not_read_again(monkeypatch):
+    fake = unnamed_chats(monkeypatch)
+    ops.op_chats()
+    fake.read.clear()
+    ops.op_chats()
+    assert fake.read == []  # Jane and the bot are in the cache; the silent chat had no new message
+
+
+def test_a_silent_one_on_one_is_read_again_after_a_new_message(monkeypatch):
+    fake = unnamed_chats(monkeypatch)
+    ops.op_chats()
+    fake.read.clear()
+    silent = next(c for c in fake._conversations if c["id"] == SILENT_CHAT)
+    silent["lastMessage"] = recent(raw("9", "<p>still there?</p>", sender=MINE), 1)
+    ops.op_chats()
+    assert fake.read == [SILENT_CHAT]
+
+
+def test_the_listing_reads_at_most_a_few_chats_and_never_fails(monkeypatch):
+    monkeypatch.setattr(ops, "NAME_LOOKUPS", 2)
+    fake = unnamed_chats(monkeypatch, broken=JANE_CHAT)
+    titles = {x["id"]: x["title"] for x in ops.op_chats()}
+    assert titles[JANE_CHAT] == "1:1 with 00000000"
+    assert titles[BOT_CHAT] == "Remind"
+    assert len(fake.read) == 2
+    fake.broken = None  # a chat that failed is read again by the next listing
+    assert {x["id"]: x["title"] for x in ops.op_chats()}[JANE_CHAT] == "Jane Doe"
+
+
+def test_a_lookup_that_breaks_otherwise_still_lists(monkeypatch):
+    fake = unnamed_chats(monkeypatch)
+
+    def boom(*_args: object) -> Iterator[dict]:
+        raise RuntimeError("connection reset")
+
+    monkeypatch.setattr(fake, "pages", boom)
+    assert {x["title"] for x in ops.op_chats()} == {"1:1 with 00000000"}

@@ -610,12 +610,15 @@ def names_in(messages: list[dict], me: str | None) -> dict[str, str]:
 
 
 def one_on_one_title(conv_id: str, me: str | None, names: dict[str, str]) -> str:
-    """A one-on-one's name: the other member's name as far as `names` knows it, else "1:1 with" the
-    start of their object id, which tells two such chats apart without the whole conversation id."""
+    """A one-on-one's name: the other member's name as far as `names` knows it (under their MRI, or
+    under 28: for a bot), else "1:1 with" the start of their object id, which tells two such
+    chats apart without the whole conversation id."""
     other = other_member(conv_id, me)
     if other is None:
         return "1:1 (unknown)"
-    return names.get(other) or f"1:1 with {other.removeprefix('8:orgid:')[:8]}"
+    oid = other.removeprefix("8:orgid:")
+    bot = f"28:{oid}"  # a bot's MRI
+    return names.get(other) or names.get(bot) or f"1:1 with {oid[:8]}"
 
 
 def named(conv_id: str, title: str | None, me: str | None, names: dict[str, str]) -> str | None:

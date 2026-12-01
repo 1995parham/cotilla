@@ -37,6 +37,7 @@ from cotilla.text import (
     mri_of,
     named,
     names_in,
+    one_on_one_title,
     other_member,
     parse_link,
     reaction_key,
@@ -125,15 +126,53 @@ def list_chats(t: Teams, limit: int = 300) -> list[dict]:
     The system ones are dropped before the limit is taken: SYSTEM_SLACK more conversations are
     read for them, so `limit` counts only chats, groups, meetings and channels. A one-on-one is
     named after the other person: from the last messages listed, else from the name cache, which
-    every read of messages fills (see `remember`).
+    every read of messages fills (see `remember`), else from a short read of the chat itself (see
+    `learn_names`).
     """
     convs, me = t.conversations(limit + SYSTEM_SLACK), t.sk.get("me")
     seen = member_names(convs, me)
-    remember_names(seen)
     names = load_names() | seen
     chats = [summarise(conv, me, names) for conv in convs]
-    chats = [x for x in chats if x["kind"] != "system"]
-    return sorted(chats, key=lambda x: x["last"] or "", reverse=True)[:limit]
+    chats = sorted((x for x in chats if x["kind"] != "system"), key=lambda x: x["last"] or "", reverse=True)[:limit]
+    unnamed = [x for x in chats if x["kind"] == "oneOnOne" and x["title"] == one_on_one_title(x["id"], me, {})]
+    if unnamed:
+        seen |= learn_names(t, unnamed, me)
+        names |= seen
+        ids = {x["id"] for x in unnamed}
+        chats = [x | {"title": named(x["id"], x["title"], me, names)} if x["id"] in ids else x for x in chats]
+    remember_names(seen)
+    return chats
+
+
+NAME_LOOKUPS = 10  # the most unnamed one-on-ones one listing reads to learn the other person's name
+NAME_PAGE = 50  # how many of such a chat's newest messages it reads
+_NAMELESS: set[tuple[str, str | None]] = set()  # (chat, last message) read without finding a name
+
+
+def learn_names(t: Teams, unnamed: list[dict], me: str | None) -> dict[str, str]:
+    """{MRI: name} of the people who wrote in the newest NAME_PAGE messages of the first NAME_LOOKUPS
+    of `unnamed` (chat rows), read concurrently.
+
+    These are one-on-ones the user wrote last in, whose other member no read has named yet. A chat
+    that cannot be read, or where the other member wrote nothing, is left as it is; the latter is
+    not read again in this process until a new message arrives in it.
+    """
+
+    def read(x: dict) -> dict[str, str] | None:
+        try:
+            return names_in(list(islice(t.pages(x["id"], None), NAME_PAGE)), me)
+        except Exception:  # noqa: BLE001 - naming is a courtesy: the listing never fails over it
+            return None  # tried again by the next listing
+
+    todo = [x for x in unnamed if (x["id"], x["lastId"]) not in _NAMELESS][:NAME_LOOKUPS]
+    seen: dict[str, str] = {}
+    for x, found in each_chat(todo, read):
+        if not isinstance(found, dict):
+            continue
+        if one_on_one_title(x["id"], me, found) == x["title"]:
+            _NAMELESS.add((x["id"], x["lastId"]))
+        seen |= found
+    return seen
 
 
 def _attempt[T, R](read: Callable[[T], R], item: T) -> R | CotillaError:
