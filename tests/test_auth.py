@@ -226,6 +226,13 @@ def test_skype_refreshes(authz, cached):
         assert stat.S_IMODE(config.SKYPE.stat().st_mode) == 0o600
 
 
+def test_region_from_authz(monkeypatch):
+    reply = {**AUTHZ_REPLY, "region": "apac"}
+    monkeypatch.setattr(auth, "authz", lambda: reply)
+    assert auth.skype()["region"] == "apac"
+    assert json.loads(config.SKYPE.read_text())["region"] == "apac"
+
+
 def test_skype_falls_back_to_the_region(monkeypatch):
     reply = {"tokens": {"skypeToken": "t"}, "region": "amer", "_claims": {}}
     monkeypatch.setattr(auth, "authz", lambda: reply)

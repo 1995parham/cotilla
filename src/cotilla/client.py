@@ -62,7 +62,8 @@ class Teams:
         """Take `sk` (from `skype()`) as this session's token and services."""
         self.sk = sk
         self.s.headers["Authentication"] = f"skypetoken={sk['token']}"
-        self.region = sk["chat"].split("//")[1].split(".")[0]
+        # the CSA region: authsvc's own, or for a cache written before it was kept, the chat host's first label
+        self.region = sk.get("region") or urlsplit(sk["chat"]).netloc.split(".")[0]
 
     def refresh(self) -> None:
         """Drop the cached skype token and get a new one from authsvc."""

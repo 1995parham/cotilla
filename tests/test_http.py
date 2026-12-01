@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -351,6 +352,20 @@ def scoped(monkeypatch):
 
     monkeypatch.setattr(client, "token", token)
     return asked
+
+
+@pytest.mark.parametrize(
+    ("cached", "region"),
+    [
+        ({"region": "apac", "chat": "https://teams.microsoft.com/api/chatsvc/apac"}, "apac"),
+        ({"chat": "https://amer.ng.msg.teams.microsoft.com"}, "amer"),
+    ],
+    ids=["from authz", "from the chat host"],
+)
+def test_the_csa_region(cached, region):
+    config.STATE.mkdir(parents=True, exist_ok=True)
+    config.SKYPE.write_text(json.dumps({"token": "t", "expires": time.time() + 3600, "nss": "", **cached}))
+    assert client.Teams().region == region
 
 
 def test_csa_sends_the_bearer_token_and_the_flags(teams, http, scoped):

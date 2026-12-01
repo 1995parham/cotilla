@@ -94,7 +94,7 @@ def authz() -> dict:
 
 
 def skype() -> dict:
-    """{token, chat, me, name, upn, nss}: the skype token and regional services, cached until near expiry."""
+    """{token, chat, nss, region, me, name, upn}: the skype token and regional services, cached until near expiry."""
     if config.SKYPE.exists():
         s = json.loads(config.SKYPE.read_text())
         if s.get("expires", 0) > time.time() + 300 and "nss" in s:
@@ -109,6 +109,7 @@ def skype() -> dict:
             "/"
         ),
         "nss": (gtms.get("userIntelligenceService") or "").rstrip("/"),
+        "region": data.get("region"),
         "me": f"8:orgid:{claims['oid']}" if claims.get("oid") else None,
         "name": claims.get("name"),
         "upn": claims.get("preferred_username"),
