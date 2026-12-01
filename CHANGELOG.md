@@ -40,6 +40,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `chats` previews a roster, topic or other control event as a short text such as `[members added]` or `[topic changed]`, never as its XML, and prints no empty sender before it.
 - A one-on-one where you wrote last is named after the other person in `search` and `mentions` when any message they read names them, and otherwise "1:1 with" the start of their object id, never "1:1 (unknown)" or the raw conversation id. A feed row no longer names the feed ("Activity") as its sender.
 - A message's text has no line of only spaces: Windows line ends are read, and at most one blank line separates its paragraphs.
+- A table in a message keeps one row a line, its cells separated by " | ", instead of running the cells together.
 
 ### Security
 

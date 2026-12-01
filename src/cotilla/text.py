@@ -78,9 +78,21 @@ def _reply(m: re.Match) -> str:
 BLOCK = re.compile(r"(?i)\s*(</?(?:p|div|ul|ol|li|table|thead|tbody|tr|td|th|h[1-6]|blockquote)\b[^>]*>|<br\s*/?>)\s*")
 
 
+ROW = re.compile(r"(?is)<tr\b[^>]*>(.*?)</tr>")
+CELL = re.compile(r"(?is)<t([dh])\b[^>]*>(.*?)</t\1>")
+
+
+def _row(m: re.Match) -> str:
+    """A table row as one line, its cells separated by " | "; a cell's own line breaks become spaces."""
+    cells = [" ".join(_untag(c.group(2)).split()) for c in CELL.finditer(m.group(1))]
+    return " | ".join(cells) + "\n"
+
+
 def _untag(content: str) -> str:
-    """Message HTML as text, its entities still escaped: emoji, images and quotes kept as text."""
+    """Message HTML as text, its entities still escaped: emoji, images and quotes kept as text, and a
+    table row as one line of cells."""
     content = BLOCK.sub(r"\1", content)
+    content = ROW.sub(_row, content)
     content = REPLY.sub(_reply, content)
     content = IMG.sub(_img, content)
     content = EMOJI.sub(lambda m: attr(m.group(0), "alt"), content)

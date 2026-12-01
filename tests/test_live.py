@@ -366,3 +366,30 @@ def test_mentions_scan_names_a_one_on_one_after_the_sender(monkeypatch):
     mine = recent(raw("2", "looking", sender=MINE), 10)
     as_me(use(monkeypatch, conversations=[one_on_one(ONE, mine)], messages={ONE: [tagged, mine]}))
     assert [(m["chat"], m["chatId"]) for m in ops.op_mentions()["mentions"]] == [("Ada Example", ONE)]
+
+
+# tables: one row a line, the cells apart
+
+ONCALL_TABLE = (
+    "<p>Who to call:</p>\r\n<table>\r\n<thead>\r\n<tr>\r\n<th>Department</th>\r\n<th>Primary Oncall</th>\r\n"
+    "<th>Contact info</th>\r\n</tr>\r\n</thead>\r\n<tbody>\r\n<tr>\r\n<td><p>SRE</p></td>\r\n"
+    '<td>Ada Example</td>\r\n<td><a href="tel:+10000000000">+1 000 000 0000</a><br>ada@acme.example</td>\r\n'
+    "</tr>\r\n<tr><td>Data</td><td>Bo &amp; Cy</td><td></td></tr>\r\n</tbody>\r\n</table>\r\n<p>Thanks</p>"
+)
+
+
+def test_a_table_keeps_one_row_a_line_and_its_cells_apart():
+    assert text.text_of(ONCALL_TABLE) == (
+        "Who to call:\n"
+        "Department | Primary Oncall | Contact info\n"
+        "SRE | Ada Example | +1 000 000 0000 ada@acme.example\n"
+        "Data | Bo & Cy |\n"
+        "Thanks"
+    )
+
+
+def test_history_shows_a_table_by_rows(monkeypatch):
+    use(monkeypatch, messages={GROUP: [raw("1", ONCALL_TABLE)]})
+    shown = ops.op_history(GROUP)["messages"][0]["text"]
+    assert "Department | Primary Oncall | Contact info" in shown
+    assert "DepartmentPrimary" not in shown
