@@ -86,7 +86,7 @@ def op_history(chat: str, since: str | None = None, limit: int = 50, thread: str
 def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:
     t = Teams()
     since = datetime.fromtimestamp(time.time() - days * 86400).astimezone().isoformat()
-    return waiting_from(list_chats(t, 400), t.sk.get("name"), since, ignore)
+    return waiting_from(list_chats(t, 400), since, ignore)
 
 
 def op_search(query: str, days: int = 14, chats: int = 50) -> dict:

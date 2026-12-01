@@ -80,7 +80,7 @@ def test_waiting_from():
         text.summarise(conv("19:c@thread.tacv2", "Bot", "2026-11-22T11:00:00Z"), ME),
         text.summarise(conv("19:d@thread.v2", "Sara", "2026-11-20T09:00:00Z"), ME),
     ]
-    got = [x["id"] for x in text.waiting_from(chats, "Me", "2026-11-21")]
+    got = [x["id"] for x in text.waiting_from(chats, "2026-11-21")]
     assert got == ["19:a@thread.v2"]
 
 

@@ -69,3 +69,13 @@ def test_last_mine():
     assert text.summarise(conv("19:g@thread.v2", "a", ME, "Me"), ME)["lastMine"] is True
     assert text.summarise(conv("19:g@thread.v2", "a", ADA, "Ada"), ME)["lastMine"] is False
     assert text.summarise(conv("19:g@thread.v2", "a"), ME)["lastMine"] is False
+
+
+def test_waiting_uses_last_mine_not_name():
+    """Teams may write the user's own name as "Example, Me"; the sender id still says it is theirs."""
+    chats = [
+        text.summarise(conv("19:a@thread.v2", "a", ME, "Example, Me", "2026-11-22T09:00:00Z"), ME),
+        text.summarise(conv("19:b@thread.v2", "b", ADA, "Ada Lovelace", "2026-11-22T10:00:00Z"), ME),
+        text.summarise(conv("19:c@thread.v2", "c", "8:orgid:bot", "Workflows", "2026-11-22T11:00:00Z"), ME),
+    ]
+    assert [x["id"] for x in text.waiting_from(chats, "2026-11-21", ("Workflows",))] == ["19:b@thread.v2"]

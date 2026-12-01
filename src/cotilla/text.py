@@ -235,13 +235,20 @@ def summarise(conv: dict, me: str | None, names: dict[str, str] | None = None) -
     }
 
 
-def waiting_from(chats: list[dict], me_name: str | None, since: str, ignore: tuple[str, ...] = ()) -> list[dict]:
-    """Chats and groups where someone else wrote last since `since`, oldest first."""
-    skip = {None, me_name, *ignore}
+def waiting_from(chats: list[dict], since: str, ignore: tuple[str, ...] = ()) -> list[dict]:
+    """Chats and groups where someone else wrote last since `since`, oldest first.
+
+    The user's own last message is known by its sender id (`lastMine`), not by a display name that
+    Teams may write differently; `ignore` leaves out other senders by name, such as bots.
+    """
+    skip = {None, *ignore}
     out = [
         x
         for x in chats
-        if x["kind"] in ("oneOnOne", "group") and (x["last"] or "") >= since and x["lastFrom"] not in skip
+        if x["kind"] in ("oneOnOne", "group")
+        and (x["last"] or "") >= since
+        and not x["lastMine"]
+        and x["lastFrom"] not in skip
     ]
     return sorted(out, key=lambda x: x["last"] or "")
 
