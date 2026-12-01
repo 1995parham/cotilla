@@ -58,7 +58,7 @@ def flaky(monkeypatch) -> SearchTeams:
         monkeypatch,
         [
             conversation("19:alerts-prod@thread.v2", "alerts-prod"),
-            conversation("19:old-team@thread.v2", "old-team"),
+            conversation("19:old-team@thread.v2", "old-team", last=2),
             conversation("19:handover@thread.v2", "handover", last=1),
         ],
         {
