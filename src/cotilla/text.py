@@ -248,6 +248,31 @@ def simplify_msg(m: dict, me: str | None) -> dict:
     )
 
 
+SNIPPET = 200  # characters of a search hit's text around its match
+
+
+def snippet(text: str | None, query: str, width: int = SNIPPET) -> str:
+    """About `width` characters of `text` around the first case-folded match of `query`, on one line.
+
+    Whitespace runs become one space, and "…" marks a cut at either end. Without a match (or with
+    an empty query) it is the start of the text.
+    """
+    flat = " ".join((text or "").split())
+    if len(flat) <= width:
+        return flat
+    q = " ".join(query.split())
+    m = re.search(re.escape(q), flat, re.IGNORECASE) if q else None
+    if m is None and q:
+        folded = flat.casefold()
+        at = folded.find(q.casefold())
+        pos = at if at >= 0 and len(folded) == len(flat) else 0
+    else:
+        pos = m.start() if m else 0
+    start = max(0, min(pos - (width - len(q)) // 2, len(flat) - width))
+    out = flat[start : start + width]
+    return ("…" if start else "") + out + ("…" if start + width < len(flat) else "")
+
+
 def reactions_of(emotions: Any, me: str | None) -> list[dict]:
     """[{key, count, mine}] from a message's `emotions` (a list, or that list as a JSON string)."""
     if isinstance(emotions, str):

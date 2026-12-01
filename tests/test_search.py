@@ -7,6 +7,7 @@ from conftest import RecordingTeams
 
 from cotilla import ops
 from cotilla.errors import CotillaError
+from cotilla.text import SNIPPET, snippet
 
 NOW = datetime.now(UTC).isoformat()
 
@@ -59,3 +60,30 @@ def test_search_skips_failing_chat_and_keeps_hits():
 @pytest.mark.usefixtures("flaky")
 def test_search_with_no_failure_skips_nothing():
     assert ops.op_search("disk", chats=1)["skipped"] == []
+
+
+def test_snippet_of_a_short_text_is_the_text_on_one_line():
+    assert snippet("disk\n  full", "disk") == "disk full"
+
+
+def test_snippet_centres_on_the_match():
+    text = "a" * 300 + " Disk full on node-1 " + "b" * 300
+    s = snippet(text, "disk")
+    assert len(s) == SNIPPET + 2
+    assert s.startswith("…")
+    assert s.endswith("…")
+    assert "Disk full on node-1" in s
+    assert abs(s.index("Disk") - SNIPPET // 2) < 10
+
+
+def test_snippet_at_the_edges_has_one_ellipsis():
+    text = "disk " + "x" * 400
+    assert snippet(text, "disk") == text[:SNIPPET] + "…"
+    assert snippet(text, "nothing") == text[:SNIPPET] + "…"
+    tail = "x" * 400 + " disk"
+    assert snippet(tail, "disk") == "…" + tail[-SNIPPET:]
+
+
+def test_snippet_finds_a_casefold_only_match():
+    text = "x" * 300 + " STRASSE " + "y" * 300
+    assert "STRASSE" in snippet(text, "straße")
