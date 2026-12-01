@@ -393,3 +393,65 @@ def test_history_shows_a_table_by_rows(monkeypatch):
     shown = ops.op_history(GROUP)["messages"][0]["text"]
     assert "Department | Primary Oncall | Contact info" in shown
     assert "DepartmentPrimary" not in shown
+
+
+# order: by arrival time, whatever order the chat service lists them in
+
+QUOTE = (
+    '<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="1796047464084">'
+    '<strong itemprop="mri" itemid="' + ADA + '">Ada Example</strong><span itemprop="time" itemid="1796047464084">'
+    '</span><p itemprop="preview">is the deploy done?</p></blockquote><p>yes, done</p>'
+)
+
+
+def out_of_order() -> list[dict]:
+    """Two messages a minute apart as the live listing had them: the newer one, a quoted reply, first."""
+    asked = raw("1", "<p>is the deploy done?</p>") | {"id": "1796047464084"}
+    asked["originalarrivaltime"] = "2026-11-30T15:04:24.084Z"
+    answered = raw("2", QUOTE, sender=ME) | {"id": "1796047503036"}
+    answered["originalarrivaltime"] = "2026-11-30T15:05:03.036Z"
+    return [answered, asked]  # RecordingTeams lists the last of these first
+
+
+def test_history_is_oldest_first_by_arrival_time(monkeypatch, capsys):
+    use(monkeypatch, messages={GROUP: out_of_order()})
+    assert [m["id"] for m in ops.op_history(GROUP, compact=True)["messages"]] == ["1796047464084", "1796047503036"]
+    cli.main(["history", "--chat", GROUP, "--compact"])
+    out = capsys.readouterr().out
+    assert out.index("#1796047464084") < out.index("#1796047503036")
+
+
+def test_get_and_catchup_are_oldest_first_by_arrival_time(monkeypatch):
+    msgs = out_of_order()
+    msgs.append(raw("3", "<p>thanks</p>") | {"id": "1796047600000", "originalarrivaltime": "2026-11-30T15:06:40.000Z"})
+    use(monkeypatch, messages={GROUP: msgs})
+    got = ops.op_get(GROUP, "1796047600000", context=2)
+    assert [m["id"] for m in got["before"]] == ["1796047464084", "1796047503036"]
+    got = ops.op_get(GROUP, "1796047464084", context=1)
+    assert [m["id"] for m in got["after"]] == ["1796047503036"]
+
+
+def test_catchup_is_oldest_first_by_arrival_time(monkeypatch):
+    now = datetime.now(UTC)
+    first = raw("1", "<p>one</p>") | {"id": "100", "originalarrivaltime": utc(now - timedelta(minutes=2))}
+    second = raw("2", "<p>two</p>") | {"id": "101", "originalarrivaltime": utc(now - timedelta(minutes=1))}
+    mark = int((now - timedelta(hours=1)).timestamp() * 1000)
+    conv = {
+        "id": GROUP,
+        "threadProperties": {"topic": "ops"},
+        "properties": {"consumptionhorizon": f"{mark};{mark};x"},
+        "lastMessage": second,
+    }
+    use(monkeypatch, conversations=[conv], messages={GROUP: [second, first]})
+    (chat,) = ops.op_catchup()["chats"]
+    assert [m["id"] for m in chat["messages"]] == ["100", "101"]
+
+
+def test_chronological_breaks_ties_by_id_and_puts_an_unknown_time_first():
+    rows = [
+        {"id": "10", "created": "2026-11-30T15:00:00Z"},
+        {"id": "9", "created": "2026-11-30T15:00:00Z"},
+        {"id": "x", "created": "not a time"},
+        {"id": "y", "created": None},
+    ]
+    assert [m["id"] for m in text.chronological(rows)] == ["x", "y", "9", "10"]

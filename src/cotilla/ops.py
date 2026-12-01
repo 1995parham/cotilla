@@ -19,6 +19,7 @@ from cotilla.text import (
     before,
     body_html,
     chatty,
+    chronological,
     clean,
     image_info,
     img_tag,
@@ -230,7 +231,7 @@ def op_history(
         kept.append(m)
     if kind({"id": cid}) == "channel" and not thread:
         count_replies(kept)
-    return {"id": cid, "messages": [shorten(m, compact, max_chars) for m in kept[::-1]], "more": more}
+    return {"id": cid, "messages": [shorten(m, compact, max_chars) for m in chronological(kept)], "more": more}
 
 
 def count_replies(messages: list[dict]) -> None:
@@ -293,7 +294,7 @@ def op_catchup(section: str | None = None, per_chat: int = 10, compact: bool = T
         except CotillaError as e:
             skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
             continue
-        rows = [shorten(m, compact, None) for m in new[::-1]]
+        rows = [shorten(m, compact, None) for m in chronological(new)]
         out.append({"chatId": x["id"], "chat": x["title"], "kind": x["kind"], "messages": rows, "more": more})
     return {"chats": out, "skipped": skipped}
 
@@ -550,7 +551,7 @@ def op_get(chat: str, message: str | None = None, context: int = 0) -> dict:
     """One message, by a chat and its id or by its Teams link, with `context` messages on each side.
 
     {"id", "message", "before", "after"}: `before` holds the older neighbours and `after` the newer
-    ones, both oldest first. A channel reply's neighbours are those of its thread.
+    ones, both oldest first by arrival time. A channel reply's neighbours are those of its thread.
     """
     if not 0 <= context <= MAX_CONTEXT:
         raise CotillaError(f"context must be between 0 and {MAX_CONTEXT}")
@@ -578,7 +579,10 @@ def op_get(chat: str, message: str | None = None, context: int = 0) -> dict:
                 break
     if found is None:
         raise CotillaError(f"no message {message} among the last {MESSAGE_DEPTH} of {conv}")
-    return {"id": cid, "message": found, "before": older[::-1], "after": newer[-context:][::-1]}
+    # the listing is not always in arrival order: place the neighbours around the message by their times
+    around = chronological([*newer, found, *older])
+    at = around.index(found)
+    return {"id": cid, "message": found, "before": around[:at][-context:], "after": around[at + 1 :][:context]}
 
 
 def op_react(

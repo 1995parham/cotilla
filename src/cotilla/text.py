@@ -372,6 +372,25 @@ def simplify_msg(m: dict, me: str | None, conv: str | None = None) -> dict:
     )
 
 
+def chronological(messages: list[dict]) -> list[dict]:
+    """Simplified `messages` oldest first, by when each arrived (`created`), then by id.
+
+    The chat service does not always list a conversation in that order: a quoted reply can come
+    before the message it was written after. An id of digits sorts as a number; a message with no
+    readable time comes first.
+    """
+
+    def key(m: dict) -> tuple[datetime, int, str]:
+        try:
+            at = instant(m.get("created")) or datetime.min.replace(tzinfo=UTC)
+        except ValueError:
+            at = datetime.min.replace(tzinfo=UTC)
+        mid = str(m.get("id") or "")
+        return at, int(mid) if mid.isdigit() else -1, mid
+
+    return sorted(messages, key=key)
+
+
 SNIPPET = 200  # characters of a search hit's text around its match
 
 
