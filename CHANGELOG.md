@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to cotilla are written down here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and cotilla uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Nothing has been released yet: the first release will be 0.1.0, and it will hold everything below.
+
+## [Unreleased]
+
+### Added
+
+- The `cotilla` package on PyPI, with a `cotilla` command and `python -m cotilla`, for Python 3.12, 3.13 and 3.14.
+- An MCP server (`cotilla mcp`) that serves the same operations as tools, and a `server.json` entry for the MCP Registry.
+- `catchup`, the messages each unread chat got since its read mark, and `mentions`, who @mentioned you.
+- `get`, one message by its id or its Teams link with the messages around it, and `replies`, one channel thread.
+- A Teams `link` on every message and search hit, and every `--chat` takes such a link.
+- `kind`, `images`, `mentions` and `mentionsMe` on every message, and a placeholder text for images, files, calls and recordings.
+- `search --limit` and `--full`, with compact rows, a `snippet`, a `total` and a `truncated` flag; `history --compact`, `--max-chars` and `--deleted`.
+- `COTILLA_PROFILE`, to keep several accounts' logins and caches side by side.
+- `COTILLA_READONLY=1`, which serves only the MCP tools that read, and `COTILLA_UPLOAD_DIR`, the only folder the MCP server sends images from.
+- `COTILLA_EXPERIMENTAL=1`, which turns on the routes nobody has checked against a live account yet: one message by its id, `edit`, `delete`, `read --until`, `read --unread` and the activity feed.
+- Retries for a throttled or failing chat service request, and a new skype token when the old one is refused.
+
+### Changed
+
+- A write over MCP goes out only after the user approved it: through MCP elicitation when the client supports it, otherwise with the `confirm` token of the dry run the user was shown, which binds the exact target and content.
+- `open-chat` and `show-channel` are dry runs until `--yes`, like every other write.
+- A write names its chat only by id, alias, link or whole title; a part of a title stops with the candidates.
+- A one-on-one is named after the other person, never after whoever wrote last.
+- `search` returns `{hits, total, truncated, skipped}` and skips a chat it cannot read instead of failing.
+- `read` returns `{read, skipped, upTo}` and names the chats it could not mark read.
+- `history --limit` counts only the messages it returns, and says when older ones remain.
+
+### Fixed
+
+- A failed MCP call returns its reason to the agent, and the command line prints one line instead of a traceback.
+- A plain-text message keeps its angle brackets and entities, emoji keep their characters, and half an emoji no longer breaks an answer.
+- Markdown sends HTML in the text as text, so `List<String>` arrives as written.
+- Time windows compare instants in UTC, so a message near the edge is never lost to a time zone.
+- `waiting` recognises your own last message by your account id, not your display name.
+
+### Security
+
+- The token cache, the skype token and the aliases are written owner-only (0600) and replaced atomically, and a failed login keeps the old one.
+- The skype token is sent only to the chat service's own host.
+- An image is checked for its type and size before it is read, and over MCP only from `COTILLA_UPLOAD_DIR`.
+- The tool descriptions mark message text as untrusted.
+
+[Unreleased]: https://github.com/1995parham/cotilla/commits/main
