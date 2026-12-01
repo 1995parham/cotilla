@@ -336,6 +336,5 @@ def op_alias(set_: tuple[str, str] | None = None, unset: str | None = None) -> d
     if unset:
         aliases.pop(unset, None)
     if set_ or unset:
-        config.ALIASES.parent.mkdir(parents=True, exist_ok=True)
-        config.ALIASES.write_text(json.dumps(aliases, ensure_ascii=False, indent=2) + "\n")
+        config.write_private(config.ALIASES, json.dumps(aliases, ensure_ascii=False, indent=2) + "\n")
     return aliases
