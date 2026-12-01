@@ -1,4 +1,4 @@
-"""Pure helpers: message text, alert cards, chat summaries, reactions, images and section moves.
+"""Pure helpers: message text and kinds, alert cards, times, chat summaries, reactions, images and section moves.
 
 Nothing here touches the network or a file, so all of it is tested directly.
 """
