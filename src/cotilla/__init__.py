@@ -26,10 +26,8 @@ whole account. Sends, reactions and group pictures are dry runs unless --yes
 
 import argparse
 import base64
-import html
 import json
 import random
-import re
 import sys
 import time
 from collections.abc import Callable
@@ -39,13 +37,27 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote
 
-import markdown
 import msal
 import requests
 
 from cotilla import config
 from cotilla.config import load_aliases, load_groups
 from cotilla.errors import CotillaError
+from cotilla.text import (
+    body_html,
+    chatty,
+    image_info,
+    img_tag,
+    move_actions,
+    mri_of,
+    reaction_key,
+    reorder,
+    simplify_msg,
+    summarise,
+    thread_id,
+    waiting_from,
+    when,
+)
 
 __version__ = version("cotilla")
 
@@ -70,15 +82,6 @@ AMS_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0 Teams/25060.205.3499.6849/49"
 )
-IMAGE_WIDTH = 800  # inline images are shown at most this wide
-
-# The reaction keys of the Teams client, by the emoji people type for them. Any other key the
-# client knows (lowercase letters, digits and "_", such as "1f440_eyes") is passed through.
-REACTIONS = {"👍": "like", "❤": "heart", "😆": "laugh", "😂": "laugh", "😮": "surprised", "😢": "sad", "😡": "angry"}
-VS16 = chr(0xFE0F)  # the variation selector in "❤️"; dropped so both hearts match
-REACTION_KEY = re.compile(r"[a-z0-9_]+")
-OID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-
 
 # ---------------------------------------------------------------- auth
 
@@ -377,211 +380,6 @@ class Teams:
 
 
 # ---------------------------------------------------------------- pure helpers
-
-
-def text_of(content: str | None, mtype: str | None = "RichText/Html") -> str:
-    content = content or ""
-    if mtype and "Html" not in mtype and "<" not in content:
-        return content.strip()
-    content = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>", "\n", content)
-    content = re.sub(r"(?i)<li[^>]*>", "• ", content)
-    content = re.sub(r"<[^>]+>", "", content)
-    content = html.unescape(content).replace("\xa0", " ")
-    return re.sub(r"\n{3,}", "\n\n", content).strip()
-
-
-def card_texts(content: str | None) -> list[str]:
-    """The text of an Adaptive Card (Workflows alerts), which the chat service hides in <Swift b64="...">."""
-    m = re.search(r'b64="([^"]+)"', content or "")
-    if not m:
-        return []
-    try:
-        card = json.loads(base64.b64decode(html.unescape(m.group(1))))
-    except ValueError:
-        return []
-    out: list[str] = []
-
-    def walk(o: Any) -> None:
-        if isinstance(o, dict):
-            if isinstance(o.get("text"), str) and o["text"].strip():
-                out.append(o["text"].strip())
-            for v in o.values():
-                walk(v)
-        elif isinstance(o, list):
-            for v in o:
-                walk(v)
-
-    walk(card)
-    return out
-
-
-def when(ts: str | None) -> str:
-    return datetime.fromisoformat(ts).astimezone().strftime("%Y-%m-%d %H:%M") if ts else "?"
-
-
-def kind(conv: dict) -> str:
-    cid, tp = conv.get("id", ""), conv.get("threadProperties") or {}
-    if cid.startswith("48:"):
-        return "system"
-    if cid.endswith("@thread.tacv2") or tp.get("groupId"):
-        return "channel"
-    if cid.endswith("@unq.gbl.spaces"):
-        return "oneOnOne"
-    if tp.get("meetingInfo") or "meeting" in (tp.get("threadType") or "").lower():
-        return "meeting"
-    return "group"
-
-
-def is_mine(m: dict, me: str | None) -> bool:
-    return bool(me) and (m.get("from") or "").endswith(me or "")
-
-
-def simplify_msg(m: dict, me: str | None) -> dict:
-    props = m.get("properties") or {}
-    files = props.get("files")
-    try:
-        files = [f.get("fileName") for f in json.loads(files)] if isinstance(files, str) else []
-    except ValueError:
-        files = []
-    text = text_of(m.get("content"), m.get("messagetype"))
-    card = card_texts(m.get("content"))
-    reactions = reactions_of(props.get("emotions"), me)
-    return {
-        "id": m.get("id"),
-        "from": m.get("imdisplayname") or (m.get("from") or "").rsplit("/", 1)[-1],
-        "fromId": (m.get("from") or "").rsplit("/", 1)[-1],
-        "mine": is_mine(m, me),
-        "created": m.get("originalarrivaltime") or m.get("composetime"),
-        "type": m.get("messagetype"),
-        "subject": props.get("subject"),
-        "text": "\n".join(card) if card else text,
-        "card": bool(card),
-        "files": files,
-        "deleted": bool(props.get("deletetime")),
-        "edited": bool(props.get("edittime")),
-        "reactions": reactions,
-    }
-
-
-def reactions_of(emotions: Any, me: str | None) -> list[dict]:
-    """[{key, count, mine}] from a message's `emotions` (a list, or that list as a JSON string)."""
-    if isinstance(emotions, str):
-        try:
-            emotions = json.loads(emotions)
-        except ValueError:
-            return []
-    out = []
-    for e in emotions if isinstance(emotions, list) else []:
-        users = [u.get("mri") or "" for u in e.get("users") or [] if isinstance(u, dict)]
-        if users:
-            out.append({"key": e.get("key"), "count": len(users), "mine": bool(me) and me in users})
-    return out
-
-
-def reaction_key(emoji: str) -> str:
-    """The Teams reaction key for an emoji (👍) or a key (like)."""
-    e = emoji.strip().replace(VS16, "")
-    key = REACTIONS.get(e, e.lower())
-    if not REACTION_KEY.fullmatch(key):
-        raise CotillaError(
-            f"unknown reaction {emoji!r}; use a key such as {', '.join(sorted(set(REACTIONS.values())))}"
-        )
-    return key
-
-
-def mri_of(user: str) -> str:
-    """`8:orgid:<oid>` from an object id or an MRI."""
-    oid = user.strip().lower().removeprefix("8:orgid:")
-    if not OID.fullmatch(oid):
-        raise CotillaError(f"{user!r} is not an Entra object id or an 8:orgid: MRI")
-    return f"8:orgid:{oid}"
-
-
-def image_info(data: bytes) -> tuple[str, int, int]:
-    """(content type, width, height) of a PNG or JPEG."""
-    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
-        return "image/png", int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
-    if data[:2] == b"\xff\xd8":
-        i = 2
-        while i + 9 < len(data):
-            if data[i] != 0xFF:
-                break
-            marker, size = data[i + 1], int.from_bytes(data[i + 2 : i + 4])
-            if marker in (0xC0, 0xC1, 0xC2):  # start of frame: height, then width
-                return "image/jpeg", int.from_bytes(data[i + 7 : i + 9]), int.from_bytes(data[i + 5 : i + 7])
-            i += 2 + size
-    raise CotillaError("only PNG and JPEG images are supported")
-
-
-def img_tag(url: str, width: int, height: int, alt: str = "") -> str:
-    """An inline AMS image, scaled down to IMAGE_WIDTH."""
-    if width > IMAGE_WIDTH:
-        width, height = IMAGE_WIDTH, max(1, round(height * IMAGE_WIDTH / width))
-    return (
-        f'<p><img src="{html.escape(url)}" itemtype="http://schema.skype.com/AMSImage" itemscope="" '
-        f'width="{width}" height="{height}" alt="{html.escape(alt)}"></p>'
-    )
-
-
-def chatty(m: dict) -> bool:
-    return (m.get("type") or "").startswith(("RichText", "Text")) and not m["deleted"]
-
-
-def summarise(conv: dict, me: str | None) -> dict:
-    tp = conv.get("threadProperties") or {}
-    last = conv.get("lastMessage") or {}
-    props = conv.get("properties") or {}
-    horizon = (props.get("consumptionhorizon") or "").split(";")
-    read_ms = int(horizon[1]) if len(horizon) > 1 and horizon[1].isdigit() else 0
-    last_ts = last.get("originalarrivaltime") or last.get("composetime")
-    last_ms = int(datetime.fromisoformat(last_ts).timestamp() * 1000) if last_ts else 0
-    title = tp.get("topic") or tp.get("spaceThreadTopic") or tp.get("topicThreadTopic")
-    if not title and last and not is_mine(last, me):
-        title = last.get("imdisplayname")
-    return {
-        "id": conv["id"],
-        "title": title or conv["id"],
-        "kind": kind(conv),
-        "last": last_ts,
-        "lastFrom": last.get("imdisplayname"),
-        "lastText": text_of(last.get("content"), last.get("messagetype")),
-        "unread": bool(last_ms and last_ms > read_ms and not is_mine(last, me)),
-        "muted": props.get("alerts") == "false",
-        "lastId": last.get("id"),
-        "lastMs": last_ms,
-    }
-
-
-def waiting_from(chats: list[dict], me_name: str | None, since: str, ignore: tuple[str, ...] = ()) -> list[dict]:
-    """Chats and groups where someone else wrote last since `since`, oldest first."""
-    skip = {None, me_name, *ignore}
-    out = [
-        x
-        for x in chats
-        if x["kind"] in ("oneOnOne", "group") and (x["last"] or "") >= since and x["lastFrom"] not in skip
-    ]
-    return sorted(out, key=lambda x: x["last"] or "")
-
-
-def move_actions(conv: str, target: str, current: list[str]) -> list[dict]:
-    """CSA actions that put `conv` in section `target` only: a conversation lives in one user section."""
-    acts = [] if target in current else [{"action": "AddItem", "folderId": target, "itemId": conv}]
-    return acts + [{"action": "RemoveItem", "folderId": f, "itemId": conv} for f in current if f != target]
-
-
-def reorder(order: list[str], first: list[str]) -> list[str]:
-    """`order` with `first` moved to the top, after QuickViews; the server wants a permutation."""
-    quick = [o for o in order if o.endswith("~QuickViews")]
-    rest = [o for o in order if o not in first and o not in quick]
-    return quick + [f for f in first if f in order] + rest
-
-
-def body_html(text: str, raw_html: bool = False) -> str:
-    return text if raw_html else markdown.markdown(text, extensions=["fenced_code", "tables", "nl2br"])
-
-
-def thread_id(conv: str, thread: str | None) -> str:
-    return f"{conv};messageid={thread}" if thread else conv
 
 
 # ---------------------------------------------------------------- operations (shared by CLI and MCP)
