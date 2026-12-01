@@ -116,5 +116,66 @@ def test_a_dry_run_reads_only_the_head(tmp_path, monkeypatch):
     path = tmp_path / "a.png"
     path.write_bytes(png() + b"\x00" * 100)
     monkeypatch.setattr(ops, "IMAGE_HEAD", 64)
-    assert len(ops.load_image(str(path), whole=False)) == 64
-    assert len(ops.load_image(str(path))) == len(png()) + 100
+    head, mark = ops.load_image(str(path), whole=False)
+    whole, same = ops.load_image(str(path))
+    assert len(head) == 64
+    assert len(whole) == len(png()) + 100
+    assert mark == same
+
+
+@pytest.mark.usefixtures("chats")
+def test_a_dry_run_names_its_target():
+    r = ops.op_send(PROD, "hi")
+    assert (r["to"], r["title"], r["kind"]) == (PROD, "alerts-prod", "group")
+    assert len(r["confirm"]) == 12
+
+
+def test_the_confirm_token_passes_when_nothing_changed(chats, image):
+    token = ops.op_send("alerts-prod", "hi", images=[image])["confirm"]
+    ops.op_send("alerts-prod", "hi", yes=True, images=[image], confirm=token)
+    assert [c[0] for c in chats.calls] == ["ams_upload", "send"]
+
+
+def test_confirm_mismatch_refuses(chats):
+    token = ops.op_send("alerts-prod", "hi")["confirm"]
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_send("alerts-prod", "something else", yes=True, confirm=token)
+    assert chats.calls == []
+
+
+def test_confirm_binds_the_target(chats):
+    token = ops.op_send("alerts-prod", "hi")["confirm"]
+    chats._conversations = [{"id": "19:other@thread.v2", "threadProperties": {"topic": "alerts-prod"}}]
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_send("alerts-prod", "hi", yes=True, confirm=token)
+    assert chats.calls == []
+
+
+def test_confirm_binds_the_image(chats, image):
+    token = ops.op_send("alerts-prod", "hi", images=[image])["confirm"]
+    Path(image).write_bytes(png(10, 10))
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_send("alerts-prod", "hi", yes=True, images=[image], confirm=token)
+    assert chats.calls == []
+
+
+def test_confirm_binds_the_reaction(chats):
+    token = ops.op_react("alerts-prod", "1", "like")["confirm"]
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_react("alerts-prod", "1", "angry", yes=True, confirm=token)
+    ops.op_react("alerts-prod", "1", "like", yes=True, confirm=token)
+    assert chats.calls == [("react", PROD, "1", "like", False)]
+
+
+def test_confirm_binds_the_picture(chats, image, tmp_path):
+    token = ops.op_picture("alerts-prod", image)["confirm"]
+    other = tmp_path / "other.png"
+    other.write_bytes(png())
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_picture("alerts-prod", str(other), yes=True, confirm=token)
+    assert chats.calls == []
+
+
+@pytest.mark.usefixtures("chats")
+def test_tokens_differ_between_operations(image):
+    assert ops.op_send("alerts-prod", "hi")["confirm"] != ops.op_picture("alerts-prod", image)["confirm"]

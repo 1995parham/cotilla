@@ -70,3 +70,11 @@ def test_one_failure_does_not_stop_the_others(groups):
     assert "403" in by_ref["19:broken@thread.v2"]["error"]
     assert "sent" not in by_ref["nobody"]
     assert "no chat" in by_ref["nobody"]["error"]
+
+
+def test_confirm_binds_the_targets(groups):
+    token = ops.op_broadcast("on-call", "hi")["confirm"]
+    config.GROUPS.write_text(json.dumps({"on-call": ["handover", "19:elsewhere@thread.v2"]}))
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_broadcast("on-call", "hi", yes=True, confirm=token)
+    assert groups.sent == []

@@ -1,5 +1,6 @@
 """The operations the CLI and the MCP server share: each opens a Teams session and returns plain data."""
 
+import hashlib
 import json
 import stat
 import time
@@ -40,8 +41,11 @@ MAX_IMAGE = 10 * 2**20  # bytes: a larger image is refused before it is read
 IMAGE_HEAD = 2**20  # what a dry run reads of an image to learn its type and size
 
 
-def load_image(path: str, whole: bool = True) -> bytes:
-    """The bytes of a local image, or only its first IMAGE_HEAD bytes when not `whole`.
+def load_image(path: str, whole: bool = True) -> tuple[bytes, str]:
+    """The bytes of a local image (only its first IMAGE_HEAD bytes when not `whole`), and its print.
+
+    The print, the file's size and a hash of its head, is the same whether the file was read whole
+    or not, so a dry run and its confirmed call agree on it.
 
     The file is checked before it is read: it must be a regular file of at most MAX_IMAGE bytes,
     and an OSError becomes a CotillaError that does not say why.
@@ -59,7 +63,29 @@ def load_image(path: str, whole: bool = True) -> bytes:
         raise CotillaError(f"cannot read the image {path}") from None
     if len(data) > MAX_IMAGE:
         raise CotillaError(f"{path} is over {MAX_IMAGE // 2**20} MB")
-    return data
+    return data, f"{st.st_size}:{hashlib.sha256(data[:IMAGE_HEAD]).hexdigest()}"
+
+
+def confirm_token(*parts: object) -> str:
+    """The token a write's dry run returns: a hash of the operation, its target and its content."""
+    return hashlib.sha256("\0".join(map(str, parts)).encode()).hexdigest()[:12]
+
+
+def check_confirm(confirm: str | None, token: str) -> None:
+    """Refuse a confirmed write whose target or content differs from the dry run that gave `confirm`.
+
+    None skips the check: the command line has a person at the terminal, who reads what --yes sends.
+    """
+    if confirm is not None and confirm != token:
+        raise CotillaError("the target or text changed since the preview: run the dry run again and show it")
+
+
+def target_of(t: Teams, ref: str) -> dict:
+    """The chat a write goes to ({"id", "title", "kind"}), with its title also when `ref` is an id."""
+    x = find_chat(t, ref, write=True)
+    if x["title"] is None:
+        x = next((c for c in list_chats(t, 500) if c["id"] == x["id"]), x)
+    return {"id": x["id"], "title": x["title"], "kind": x["kind"]}
 
 
 def list_chats(t: Teams, limit: int = 300) -> list[dict]:
@@ -182,24 +208,32 @@ def op_send(
     raw_html: bool = False,
     thread: str | None = None,
     images: list[str] | None = None,
+    confirm: str | None = None,
 ) -> dict:
-    """Send text, and PNG or JPEG files shown inline below it (read whole and uploaded only when yes)."""
-    pics: list[tuple[str, bytes, str, int, int]] = []
+    """Send text, and PNG or JPEG files shown inline below it (read whole and uploaded only when yes).
+
+    The dry run returns the target, its title and kind, and a `confirm` token; a confirmed call that
+    passes `confirm` is refused when its target or content no longer matches that preview.
+    """
+    pics: list[tuple[str, bytes, str, str, int, int]] = []
     for p in images or []:
-        data = load_image(p, whole=yes)
-        pics.append((p, data, *image_info(data)))
+        data, mark = load_image(p, whole=yes)
+        pics.append((p, data, mark, *image_info(data)))
     t = Teams()
-    cid = resolve(t, chat, write=True)
-    target = thread_id(cid, thread)
+    x = target_of(t, chat)
+    target = thread_id(x["id"], thread)
     content = body_html(text, raw_html)
-    shown = [{"path": p, "type": ct, "width": w, "height": h} for p, _, ct, w, h in pics]
+    shown = [{"path": p, "type": ct, "width": w, "height": h} for p, _, _, ct, w, h in pics]
+    token = confirm_token("send", target, content, *(f"{p}|{mark}" for p, _, mark, *_ in pics))
+    out = {"to": target, "title": x["title"], "kind": x["kind"], "images": shown}
     if not yes:
-        return {"dryRun": True, "to": target, "html": content, "images": shown}
-    for p, data, ct, w, h in pics:
-        url = t.ams_upload(cid, data, ct, "pish/image", "imgpsh", "imgo")
+        return {"dryRun": True, **out, "html": content, "confirm": token}
+    check_confirm(confirm, token)
+    for p, data, _, ct, w, h in pics:
+        url = t.ams_upload(x["id"], data, ct, "pish/image", "imgpsh", "imgo")
         content += img_tag(url, w, h, Path(p).stem)
     t.send(target, content)
-    return {"dryRun": False, "to": target, "images": shown}
+    return {"dryRun": False, **out}
 
 
 def find_message(t: Teams, conv: str, message: str, depth: int = 500) -> dict:
@@ -209,22 +243,29 @@ def find_message(t: Teams, conv: str, message: str, depth: int = 500) -> dict:
     raise CotillaError(f"no message {message} among the last {depth} of {conv}")
 
 
-def op_react(chat: str, message: str, emoji: str = "like", remove: bool = False, yes: bool = False) -> dict:
-    """React to one message as the user (or take the reaction back). A dry run unless yes."""
+def op_react(
+    chat: str, message: str, emoji: str = "like", remove: bool = False, yes: bool = False, confirm: str | None = None
+) -> dict:
+    """React to one message as the user (or take the reaction back). A dry run unless yes; see op_send."""
     t = Teams()
-    cid = resolve(t, chat, write=True)
+    x = target_of(t, chat)
+    cid = x["id"]
     key = reaction_key(emoji)
     m = find_message(t, cid, message)
     out = {
         "chat": cid,
+        "title": x["title"],
+        "kind": x["kind"],
         "message": message,
         "from": m["from"],
         "text": (m["text"] or "")[:300],
         "reaction": key,
         "remove": remove,
     }
+    token = confirm_token("react", cid, message, key, remove)
     if not yes:
-        return {"dryRun": True, **out}
+        return {"dryRun": True, **out, "confirm": token}
+    check_confirm(confirm, token)
     t.react(cid, message, key, remove)
     return {"dryRun": False, **out}
 
@@ -235,15 +276,19 @@ def op_open_chat(user: str) -> str:
     return t.create_chat(mri_of(user))
 
 
-def op_picture(chat: str, file: str, yes: bool = False) -> dict:
-    """Set a group chat's picture (the user must be its admin). Everyone sees it: a dry run unless yes."""
-    data = load_image(file, whole=yes)
+def op_picture(chat: str, file: str, yes: bool = False, confirm: str | None = None) -> dict:
+    """Set a group chat's picture (the user must be its admin). Everyone sees it: a dry run unless yes;
+    see op_send."""
+    data, mark = load_image(file, whole=yes)
     ctype, w, h = image_info(data)
     t = Teams()
-    cid = resolve(t, chat, write=True)
-    out = {"chat": cid, "file": file, "type": ctype, "width": w, "height": h}
+    x = target_of(t, chat)
+    cid = x["id"]
+    out = {"chat": cid, "title": x["title"], "kind": x["kind"], "file": file, "type": ctype, "width": w, "height": h}
+    token = confirm_token("picture", cid, file, mark)
     if not yes:
-        return {"dryRun": True, **out}
+        return {"dryRun": True, **out, "confirm": token}
+    check_confirm(confirm, token)
     url = t.ams_upload(cid, data, ctype, "avatar/group", "avatar", "avatar_fullsize")
     t.set_picture(cid, url)
     return {"dryRun": False, **out, "url": url}
@@ -253,8 +298,18 @@ def op_groups() -> dict[str, list[str]]:
     return load_groups()
 
 
-def op_broadcast(group: str, text: str, yes: bool = False, subject: str | None = None, raw_html: bool = False) -> dict:
-    """Send one message to every chat and channel of a group. One failure does not stop the others."""
+def op_broadcast(
+    group: str,
+    text: str,
+    yes: bool = False,
+    subject: str | None = None,
+    raw_html: bool = False,
+    confirm: str | None = None,
+) -> dict:
+    """Send one message to every chat and channel of a group. One failure does not stop the others.
+
+    A dry run unless yes; its `confirm` token covers the group, the text, the subject and every target.
+    """
     groups = load_groups()
     if group not in groups:
         raise CotillaError(f"no group {group!r}; groups: {', '.join(sorted(groups)) or 'none'} ({config.GROUPS})")
@@ -266,8 +321,17 @@ def op_broadcast(group: str, text: str, yes: bool = False, subject: str | None =
             targets.append({"ref": ref, "id": resolve(t, ref, write=True)})
         except CotillaError as e:
             targets.append({"ref": ref, "id": None, "error": str(e)})
+    token = confirm_token("broadcast", group, subject, content, *(x["id"] for x in targets))
     if not yes:
-        return {"dryRun": True, "group": group, "subject": subject, "html": content, "targets": targets}
+        return {
+            "dryRun": True,
+            "group": group,
+            "subject": subject,
+            "html": content,
+            "targets": targets,
+            "confirm": token,
+        }
+    check_confirm(confirm, token)
     for x in targets:
         if x["id"] is None:
             continue
