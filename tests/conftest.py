@@ -1,6 +1,7 @@
 """Fixtures every test gets: no test may touch the real account, the real home folder or the network."""
 
 import pytest
+import responses
 
 from cotilla import config
 
@@ -31,3 +32,14 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SKYPE", state / "cotilla" / "skype.json")
     monkeypatch.setattr(config, "TENANT", "organizations")
     return home
+
+
+@pytest.fixture(autouse=True)
+def http():
+    """Refuse every HTTP request that a test did not register: it raises requests' ConnectionError.
+
+    A test that expects calls registers them on this fixture (`http.get(url, json=...)`) and reads
+    what was sent from `http.calls`.
+    """
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        yield mock
