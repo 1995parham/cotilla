@@ -5,6 +5,7 @@ import json
 import stat
 import time
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -28,6 +29,7 @@ from cotilla.text import (
     reaction_key,
     reorder,
     simplify_msg,
+    snippet,
     summarise,
     thread_id,
     utc,
@@ -43,6 +45,8 @@ NOTIFY = {
 MAX_IMAGE = 10 * 2**20  # bytes: a larger image is refused before it is read
 IMAGE_HEAD = 2**20  # what a dry run reads of an image to learn its type and size
 HISTORY_SCAN, HISTORY_FLOOR = 10, 1000  # history reads at most this many raw messages per one it keeps
+SEARCH_DEPTH = 1000  # search reads at most this many of each chat's newest messages
+SEARCH_PER_CHAT = 5  # the least number of hits search keeps from one chat
 
 
 def load_image(path: str, whole: bool = True, root: Path | None = None) -> tuple[bytes, str]:
@@ -200,29 +204,63 @@ def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:
     return waiting_from(list_chats(t, 400), ago(days), ignore)
 
 
-def op_search(query: str, days: int = 14, chats: int = 50) -> dict:
+def compact_hit(hit: dict, query: str) -> dict:
+    """A search hit as a short row: where and when, its kind, and a snippet around the match."""
+    keys = ("chat", "chatId", "id", "from", "created", "kind")
+    return {**{k: hit[k] for k in keys}, "snippet": snippet(hit["text"], query)}
+
+
+def op_search(query: str, days: int = 14, chats: int = 50, limit: int = 30, full: bool = False) -> dict:
     """The chat service has no search endpoint: scan the history of recently active conversations.
 
-    {"hits": [...], "skipped": [{"chatId", "chat", "error"}]}: a chat that cannot be read, one the
-    user left or one still throttled after the retries, is skipped and named, and the others are kept.
+    {"hits", "total", "truncated", "skipped"}. `hits` are the newest `limit` matches, newest first,
+    at most max(limit // 3, 5) from one chat, each a compact row with a snippet around the match, or
+    the whole message with `full`. `total` counts the matches found in the chats read, and
+    `truncated` says that more matches exist than `hits` holds, or may exist in chats left unread
+    because their last message is older than the oldest hit kept. A chat that cannot be read, one
+    the user left or one still throttled after the retries, is skipped and named in `skipped` as
+    {"chatId", "chat", "error"}, and the others are kept.
     """
+    if limit < 1:
+        raise CotillaError("limit must be at least 1")
     t = Teams()
     since = ago(days)
     start = instant(since) or datetime.now(UTC)
-    q, hits, skipped = query.casefold(), [], []
+    per_chat = max(limit // 3, SEARCH_PER_CHAT)
+    q, me = query.casefold(), t.sk.get("me")
+    kept: list[dict] = []
+    skipped: list[dict] = []
+    total, truncated = 0, False
     for x in list_chats(t, chats):
         if before(x["last"], start):
             continue
+        if len(kept) >= limit and before(x["last"], newest(kept, start)[limit - 1][0]):
+            truncated = True  # every match here would be older than the oldest hit kept
+            continue
+        found: list[dict] = []
         try:
-            messages = t.messages(x["id"], 1000, since)
+            for m in islice(t.pages(x["id"], since), SEARCH_DEPTH):
+                s = simplify_msg(m, me)
+                if chatty(s) and q in (s["text"] or "").casefold():
+                    found.append({"chat": x["title"], "chatId": x["id"], **s})
         except CotillaError as e:
             skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
             continue
-        for m in messages:
-            s = simplify_msg(m, t.sk.get("me"))
-            if chatty(s) and q in (s["text"] or "").casefold():
-                hits.append({"chat": x["title"], "chatId": x["id"], **s})
-    return {"hits": sorted(hits, key=lambda h: instant(h["created"]) or start), "skipped": skipped}
+        total += len(found)
+        kept += [h for _, h in newest(found, start)[:per_chat]]
+    hits = [h for _, h in newest(kept, start)[:limit]]
+    return {
+        "hits": hits if full else [compact_hit(h, query) for h in hits],
+        "total": total,
+        "truncated": truncated or total > len(hits),
+        "skipped": skipped,
+    }
+
+
+def newest(hits: list[dict], start: datetime) -> list[tuple[datetime, dict]]:
+    """`hits` paired with their instants, newest first (an unreadable time counts as `start`)."""
+    timed = [(instant(h["created"]) or start, h) for h in hits]
+    return sorted(timed, key=lambda p: p[0], reverse=True)
 
 
 def op_sections(name: str | None = None, with_chats: bool = False) -> list[dict]:

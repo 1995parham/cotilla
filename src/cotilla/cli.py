@@ -110,7 +110,11 @@ def _history(args: argparse.Namespace) -> None:
 
 def print_search(found: dict) -> None:
     for h in found["hits"]:
-        print(f"[{when(h['created'])}] {h['from']}  in {h['chat']}\n  {h['text'][:300]}\n")
+        text = h["snippet"] if "snippet" in h else " ".join((h["text"] or "").split())
+        print(f"[{when(h['created'])}] {h['from']}  in {h['chat']}  #{h['id']}\n  {text}\n")
+    if found.get("truncated"):
+        shown, total = len(found["hits"]), found.get("total", 0)
+        print(f"{shown} of {total} matches shown, newest first: raise --limit or narrow --query", file=sys.stderr)
     for x in found["skipped"]:
         print(f"skipped {x['chat']}: {x['error']}", file=sys.stderr)
 
