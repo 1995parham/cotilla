@@ -5,12 +5,14 @@ the read commands offer --json, and the MCP server exposes one tool per
 operation. A typo otherwise shows only when someone runs that one command.
 """
 
+import argparse
 import asyncio
+import json
 
 import pytest
 
 import cotilla
-from cotilla import cli, server
+from cotilla import cli, config, server
 from cotilla.errors import CotillaError
 
 MINIMAL = {
@@ -133,3 +135,35 @@ def test_main_prints_a_cotilla_error_and_exits(monkeypatch):
     monkeypatch.setattr(cli, "run", fail)
     with pytest.raises(SystemExit, match=r"^cotilla: not logged in$"):
         cli.main(["whoami"])
+
+
+def test_every_command_has_one_handler():
+    sub = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    assert set(cli.COMMANDS) == set(sub.choices) == set(MINIMAL)
+
+
+def test_run_dispatches_to_the_command(monkeypatch, capsys):
+    me = {"name": "Ada Example", "upn": "ada@acme.example", "me": "8:orgid:x", "chat": "emea"}
+    monkeypatch.setattr(cli, "op_whoami", lambda: me)
+    cli.main(["whoami"])
+    assert capsys.readouterr().out == "Ada Example <ada@acme.example>  8:orgid:x  via emea\n"
+    cli.main(["whoami", "--json"])
+    assert json.loads(capsys.readouterr().out) == me
+
+
+def test_send_prints_the_dry_run(monkeypatch, capsys):
+    preview = {"dryRun": True, "to": "alerts-prod", "html": "<p>hi</p>", "images": []}
+    monkeypatch.setattr(cli, "op_send", lambda *_: preview)
+    cli.main(["send", "--chat", "alerts-prod", "--text", "hi"])
+    assert capsys.readouterr().out == "DRY RUN — would post to alerts-prod:\n<p>hi</p>\n\nre-run with --yes to send\n"
+
+
+def test_logout_removes_the_token_caches(capsys):
+    config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    config.SKYPE.parent.mkdir(parents=True, exist_ok=True)
+    config.TOKEN.write_text("{}")
+    config.SKYPE.write_text("{}")
+    cli.main(["logout"])
+    assert not config.TOKEN.exists()
+    assert not config.SKYPE.exists()
+    assert capsys.readouterr().out == "removed the token caches\n"

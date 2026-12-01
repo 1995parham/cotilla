@@ -72,86 +72,149 @@ def print_lines(lines: list[str]) -> None:
     print("\n".join(lines))
 
 
-def run(args: argparse.Namespace) -> None:  # noqa: C901 - one dispatch table, kept flat on purpose
-    c = args.cmd
-    if c == "login":
-        print(f"logged in as {login()}")
-    elif c == "logout":
-        config.TOKEN.unlink(missing_ok=True)
-        config.SKYPE.unlink(missing_ok=True)
-        print("removed the token caches")
-    elif c == "mcp":
-        build_server().run("stdio")
-    elif c == "whoami":
-        emit(op_whoami(), args.json, lambda m: print(f"{m['name']} <{m['upn']}>  {m['me']}  via {m['chat']}"))
-    elif c == "chats":
-        emit(op_chats(args.unread, args.kind, args.query, args.limit), args.json, print_chats)
-    elif c == "waiting":
-        emit(op_waiting(args.days, tuple(args.ignore)), args.json, print_chats)
-    elif c == "history":
-        emit(op_history(args.chat, args.since, args.limit, args.thread), args.json, print_messages)
-    elif c == "search":
-        emit(
-            op_search(args.query, args.days, args.chats),
-            args.json,
-            lambda hs: [
-                print(f"[{when(h['created'])}] {h['from']}  in {h['chat']}\n  {h['text'][:300]}\n") for h in hs
-            ],
-        )
-    elif c == "sections":
-        emit(
-            op_sections(args.name, args.chats),
-            args.json,
-            lambda fs: [print(f"{f['name']}  [{f['type']}]  {f['count']} item(s)  {f['id']}") for f in fs],
-        )
-    elif c == "channels":
-        emit(
-            op_channels(args.team),
-            args.json,
-            lambda rs: [
-                print(f"{'✓' if r['member'] else ' '} {r['teamName']} / {r['channel']}  {r['id']}") for r in rs
-            ],
-        )
-    elif c == "groups":
-        emit(op_groups(), args.json, lambda g: [print(f"{k}: {', '.join(v)}") for k, v in sorted(g.items())])
-    elif c == "broadcast":
-        text = Path(args.file).read_text() if args.file else args.text
-        r = op_broadcast(args.group, text, args.yes, args.subject, args.html)
-        for x in r["targets"]:
-            state = "error: " + x["error"] if x.get("error") else ("sent" if x.get("sent") else "would send")
-            print(f"  {x['ref']}  {x['id'] or ''}  {state}")
-        if r["dryRun"]:
-            print(f"\nDRY RUN — {r['group']}, subject {r['subject']!r}:\n{r['html']}\n\nre-run with --yes to send")
-    elif c == "send":
-        r = op_send(args.chat, args.text, args.yes, args.html, args.thread, args.image)
-        pics = "".join(f"\n  🖼 {x['path']} ({x['width']}×{x['height']})" for x in r["images"])
-        print(
-            f"DRY RUN — would post to {r['to']}:\n{r['html']}{pics}\n\nre-run with --yes to send"
-            if r["dryRun"]
-            else f"sent to {r['to']}{pics}"
-        )
-    elif c == "react":
-        r = op_react(args.chat, args.message, args.emoji, args.remove, args.yes)
-        verb = "take back" if r["remove"] else "add"
-        line = f"{verb} {r['reaction']} on #{r['message']} by {r['from']} in {r['chat']}:\n  {r['text']}"
-        print(f"DRY RUN — would {line}\n\nre-run with --yes" if r["dryRun"] else f"done: {line}")
-    elif c == "open-chat":
-        print(op_open_chat(args.user))
-    elif c == "picture":
-        r = op_picture(args.chat, args.file, args.yes)
-        line = f"{r['chat']} picture <- {r['file']} ({r['width']}×{r['height']})"
-        print(f"DRY RUN — would set {line}\n\nre-run with --yes" if r["dryRun"] else f"set {line}")
-    elif c == "read":
-        print_lines([f"marked read {i}" for i in op_read(args.chat)])
-    elif c == "section":
-        print_lines(op_section(args.name, args.chat, args.order))
-    elif c == "notify":
-        print_lines(op_notify(args.chat, args.level))
-    elif c == "show-channel":
-        print_lines(op_show_channel(args.chat))
-    elif c == "alias":
-        for k, v in sorted(op_alias(tuple(args.set) if args.set else None, args.unset).items()):
-            print(f"{k:24} {v}")
+def _login(_args: argparse.Namespace) -> None:
+    print(f"logged in as {login()}")
+
+
+def _logout(_args: argparse.Namespace) -> None:
+    config.TOKEN.unlink(missing_ok=True)
+    config.SKYPE.unlink(missing_ok=True)
+    print("removed the token caches")
+
+
+def _mcp(_args: argparse.Namespace) -> None:
+    build_server().run("stdio")
+
+
+def _whoami(args: argparse.Namespace) -> None:
+    emit(op_whoami(), args.json, lambda m: print(f"{m['name']} <{m['upn']}>  {m['me']}  via {m['chat']}"))
+
+
+def _chats(args: argparse.Namespace) -> None:
+    emit(op_chats(args.unread, args.kind, args.query, args.limit), args.json, print_chats)
+
+
+def _waiting(args: argparse.Namespace) -> None:
+    emit(op_waiting(args.days, tuple(args.ignore)), args.json, print_chats)
+
+
+def _history(args: argparse.Namespace) -> None:
+    emit(op_history(args.chat, args.since, args.limit, args.thread), args.json, print_messages)
+
+
+def _search(args: argparse.Namespace) -> None:
+    emit(
+        op_search(args.query, args.days, args.chats),
+        args.json,
+        lambda hs: [print(f"[{when(h['created'])}] {h['from']}  in {h['chat']}\n  {h['text'][:300]}\n") for h in hs],
+    )
+
+
+def _sections(args: argparse.Namespace) -> None:
+    emit(
+        op_sections(args.name, args.chats),
+        args.json,
+        lambda fs: [print(f"{f['name']}  [{f['type']}]  {f['count']} item(s)  {f['id']}") for f in fs],
+    )
+
+
+def _channels(args: argparse.Namespace) -> None:
+    emit(
+        op_channels(args.team),
+        args.json,
+        lambda rs: [print(f"{'✓' if r['member'] else ' '} {r['teamName']} / {r['channel']}  {r['id']}") for r in rs],
+    )
+
+
+def _groups(args: argparse.Namespace) -> None:
+    emit(op_groups(), args.json, lambda g: [print(f"{k}: {', '.join(v)}") for k, v in sorted(g.items())])
+
+
+def _broadcast(args: argparse.Namespace) -> None:
+    text = Path(args.file).read_text() if args.file else args.text
+    r = op_broadcast(args.group, text, args.yes, args.subject, args.html)
+    for x in r["targets"]:
+        state = "error: " + x["error"] if x.get("error") else ("sent" if x.get("sent") else "would send")
+        print(f"  {x['ref']}  {x['id'] or ''}  {state}")
+    if r["dryRun"]:
+        print(f"\nDRY RUN — {r['group']}, subject {r['subject']!r}:\n{r['html']}\n\nre-run with --yes to send")
+
+
+def _send(args: argparse.Namespace) -> None:
+    r = op_send(args.chat, args.text, args.yes, args.html, args.thread, args.image)
+    pics = "".join(f"\n  🖼 {x['path']} ({x['width']}×{x['height']})" for x in r["images"])
+    print(
+        f"DRY RUN — would post to {r['to']}:\n{r['html']}{pics}\n\nre-run with --yes to send"
+        if r["dryRun"]
+        else f"sent to {r['to']}{pics}"
+    )
+
+
+def _react(args: argparse.Namespace) -> None:
+    r = op_react(args.chat, args.message, args.emoji, args.remove, args.yes)
+    verb = "take back" if r["remove"] else "add"
+    line = f"{verb} {r['reaction']} on #{r['message']} by {r['from']} in {r['chat']}:\n  {r['text']}"
+    print(f"DRY RUN — would {line}\n\nre-run with --yes" if r["dryRun"] else f"done: {line}")
+
+
+def _open_chat(args: argparse.Namespace) -> None:
+    print(op_open_chat(args.user))
+
+
+def _picture(args: argparse.Namespace) -> None:
+    r = op_picture(args.chat, args.file, args.yes)
+    line = f"{r['chat']} picture <- {r['file']} ({r['width']}×{r['height']})"
+    print(f"DRY RUN — would set {line}\n\nre-run with --yes" if r["dryRun"] else f"set {line}")
+
+
+def _read(args: argparse.Namespace) -> None:
+    print_lines([f"marked read {i}" for i in op_read(args.chat)])
+
+
+def _section(args: argparse.Namespace) -> None:
+    print_lines(op_section(args.name, args.chat, args.order))
+
+
+def _notify(args: argparse.Namespace) -> None:
+    print_lines(op_notify(args.chat, args.level))
+
+
+def _show_channel(args: argparse.Namespace) -> None:
+    print_lines(op_show_channel(args.chat))
+
+
+def _alias(args: argparse.Namespace) -> None:
+    for k, v in sorted(op_alias(tuple(args.set) if args.set else None, args.unset).items()):
+        print(f"{k:24} {v}")
+
+
+COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
+    "login": _login,
+    "logout": _logout,
+    "mcp": _mcp,
+    "whoami": _whoami,
+    "chats": _chats,
+    "waiting": _waiting,
+    "history": _history,
+    "search": _search,
+    "sections": _sections,
+    "channels": _channels,
+    "groups": _groups,
+    "broadcast": _broadcast,
+    "send": _send,
+    "react": _react,
+    "open-chat": _open_chat,
+    "picture": _picture,
+    "read": _read,
+    "section": _section,
+    "notify": _notify,
+    "show-channel": _show_channel,
+    "alias": _alias,
+}
+
+
+def run(args: argparse.Namespace) -> None:
+    COMMANDS[args.cmd](args)
 
 
 def build_parser() -> argparse.ArgumentParser:
