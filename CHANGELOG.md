@@ -42,5 +42,6 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - The skype token is sent only to the chat service's own host.
 - An image is checked for its type and size before it is read, and over MCP only from `COTILLA_UPLOAD_DIR`.
 - The tool descriptions mark message text as untrusted.
+- Releases go to PyPI by trusted publishing, with attestations and no stored token, from a tag the workflow checks against the package, `server.json` and this changelog.
 
 [Unreleased]: https://github.com/1995parham/cotilla/commits/main
