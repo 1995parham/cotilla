@@ -13,7 +13,7 @@ PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
 
 
 def test_entry_point_declared():
-    assert PYPROJECT["project"]["scripts"] == {"cotilla": "cotilla:main"}
+    assert PYPROJECT["project"]["scripts"] == {"cotilla": "cotilla.cli:main"}
 
 
 def test_version_has_one_source():

@@ -9,8 +9,9 @@ import asyncio
 
 import pytest
 
-import cotilla as c
-from cotilla import server
+import cotilla
+from cotilla import cli, server
+from cotilla.errors import CotillaError
 
 MINIMAL = {
     "login": [],
@@ -40,30 +41,30 @@ READS = ["whoami", "chats", "waiting", "history", "search", "sections", "channel
 
 @pytest.mark.parametrize("cmd", sorted(MINIMAL))
 def test_every_command_parses(cmd):
-    args = c.build_parser().parse_args([cmd, *MINIMAL[cmd]])
+    args = cli.build_parser().parse_args([cmd, *MINIMAL[cmd]])
     assert args.cmd == cmd
 
 
 @pytest.mark.parametrize("cmd", ["send", "broadcast", "react", "picture"])
 def test_writes_to_people_are_dry_runs_by_default(cmd):
-    args = c.build_parser().parse_args([cmd, *MINIMAL[cmd]])
+    args = cli.build_parser().parse_args([cmd, *MINIMAL[cmd]])
     assert args.yes is False
 
 
 def test_broadcast_takes_text_or_file_not_both():
     with pytest.raises(SystemExit):
-        c.build_parser().parse_args(["broadcast", "--group", "g", "--text", "a", "--file", "b"])
+        cli.build_parser().parse_args(["broadcast", "--group", "g", "--text", "a", "--file", "b"])
 
 
 @pytest.mark.parametrize("cmd", READS)
 def test_reads_offer_json(cmd):
-    args = c.build_parser().parse_args([cmd, *MINIMAL[cmd], "--json"])
+    args = cli.build_parser().parse_args([cmd, *MINIMAL[cmd], "--json"])
     assert args.json is True
 
 
 def test_notify_levels_match_the_table():
     with pytest.raises(SystemExit):
-        c.build_parser().parse_args(["notify", "--chat", "x", "--level", "loud"])
+        cli.build_parser().parse_args(["notify", "--chat", "x", "--level", "loud"])
 
 
 def test_mcp_tools():
@@ -110,15 +111,24 @@ def test_mcp_tool_annotations():
 
 
 def test_react_defaults_to_like():
-    args = c.build_parser().parse_args(["react", "--chat", "x", "--message", "1"])
+    args = cli.build_parser().parse_args(["react", "--chat", "x", "--message", "1"])
     assert args.emoji == "like" and args.remove is False
 
 
 def test_send_takes_several_images():
-    args = c.build_parser().parse_args(["send", "--chat", "x", "--text", "t", "--image", "a.png", "--image", "b.jpg"])
+    args = cli.build_parser().parse_args(["send", "--chat", "x", "--text", "t", "--image", "a.png", "--image", "b.jpg"])
     assert args.image == ["a.png", "b.jpg"]
 
 
 def test_mcp_server_reports_the_package_version():
     mcp = server.build_server()
-    assert (mcp.name, mcp.version) == ("cotilla", c.__version__)
+    assert (mcp.name, mcp.version) == ("cotilla", cotilla.__version__)
+
+
+def test_main_prints_a_cotilla_error_and_exits(monkeypatch):
+    def fail(_args):
+        raise CotillaError("not logged in")
+
+    monkeypatch.setattr(cli, "run", fail)
+    with pytest.raises(SystemExit, match="^cotilla: not logged in$"):
+        cli.main(["whoami"])

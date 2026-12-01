@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.scripts]
-cotilla = "cotilla:main"
+cotilla = "cotilla.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/1995parham/cotilla"

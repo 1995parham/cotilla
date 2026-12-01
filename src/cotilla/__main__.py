@@ -1,5 +1,5 @@
 """`python -m cotilla`: the same as the `cotilla` command."""
 
-from cotilla import main
+from cotilla.cli import main
 
 main()

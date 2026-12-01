@@ -113,4 +113,6 @@ uv run ty check .
 uv run pytest
 ```
 
+The code is the package `src/cotilla/`: `config` (paths and environment), `auth` (the MSAL login and the skype token), `client` (the `Teams` HTTP session), `text` (pure helpers for message text, summaries, reactions and images), `ops` (the operations the CLI and the MCP server share), `server` (the MCP tools) and `cli` (the `cotilla` command).
+
 `ruff` lints and formats, `ty` type-checks, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering), broadcast with a fake session, and the wiring of the CLI and the MCP tools, with no Teams account. All four run in CI on every push and pull request. cotilla needs Python 3.12 or later.
