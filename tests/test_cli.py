@@ -10,6 +10,7 @@ import asyncio
 import json
 
 import pytest
+import requests
 from mcp.types import ToolAnnotations
 
 import cotilla
@@ -142,6 +143,26 @@ def test_main_prints_a_cotilla_error_and_exits(monkeypatch):
     monkeypatch.setattr(cli, "run", fail)
     with pytest.raises(SystemExit, match=r"^cotilla: not logged in$"):
         cli.main(["whoami"])
+
+
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        (
+            requests.ConnectionError(request=requests.Request("GET", "https://acme.example/a?token=secret").prepare()),
+            "cotilla: acme.example: ConnectionError",
+        ),
+        (requests.JSONDecodeError("Expecting value", "", 0), "cotilla: network: JSONDecodeError"),
+    ],
+)
+def test_main_network_error_is_reported(monkeypatch, error, shown):
+    def fail(_args):
+        raise error
+
+    monkeypatch.setattr(cli, "run", fail)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["whoami"])
+    assert e.value.code == shown
 
 
 def test_every_command_has_one_handler():

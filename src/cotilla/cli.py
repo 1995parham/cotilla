@@ -6,6 +6,9 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+
+import requests
 
 import cotilla
 from cotilla import config
@@ -306,3 +309,7 @@ def main(argv: list[str] | None = None) -> None:
         run(args)
     except CotillaError as e:
         sys.exit(f"cotilla: {e}")
+    except requests.RequestException as e:
+        # a request outside the network guards: name the host and the failure, never the URL
+        url = e.request.url if e.request is not None else None
+        sys.exit(f"cotilla: {urlsplit(url).netloc if url else 'network'}: {e.__class__.__name__}")
