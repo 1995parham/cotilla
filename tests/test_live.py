@@ -1131,6 +1131,15 @@ def test_a_silent_one_on_one_is_read_again_after_a_new_message(monkeypatch):
     assert fake.read == [SILENT_CHAT]
 
 
+def test_the_misses_are_forgotten_past_their_limit(monkeypatch):
+    """A long-running server keeps at most NAMELESS_MAX misses, then starts the set again."""
+    monkeypatch.setattr(ops, "NAMELESS_MAX", 2)
+    ops._NAMELESS.update({("19:a", "1"), ("19:b", "2")})
+    unnamed_chats(monkeypatch)
+    ops.op_chats()
+    assert set(ops._NAMELESS) == {(SILENT_CHAT, "5")}
+
+
 def test_the_listing_reads_at_most_a_few_chats_and_never_fails(monkeypatch):
     monkeypatch.setattr(ops, "NAME_LOOKUPS", 2)
     fake = unnamed_chats(monkeypatch, broken=JANE_CHAT)

@@ -158,6 +158,7 @@ def list_chats(t: Teams, limit: int = 300) -> list[dict]:
 NAME_LOOKUPS = 10  # the most unnamed one-on-ones one listing reads to learn the other person's name
 NAME_PAGE = 50  # how many of such a chat's newest messages it reads
 _NAMELESS: set[tuple[str, str | None]] = set()  # (chat, last message) read without finding a name
+NAMELESS_MAX = 1000  # the most such misses kept: a long-running MCP server forgets them all past it
 
 
 def learn_names(t: Teams, unnamed: list[dict], me: str | None) -> dict[str, str]:
@@ -181,6 +182,8 @@ def learn_names(t: Teams, unnamed: list[dict], me: str | None) -> dict[str, str]
         if not isinstance(found, dict):
             continue
         if one_on_one_title(x["id"], me, found) == x["title"]:
+            if len(_NAMELESS) >= NAMELESS_MAX:
+                _NAMELESS.clear()
             _NAMELESS.add((x["id"], x["lastId"]))
         seen |= found
     return seen
