@@ -48,7 +48,7 @@ source-include = ["tests/**"]
 dev = [
     "pytest>=9.2",
     "ruff>=0.17",
-    "ty>=0.0.107",
+    "ty>=0.0.115",
     "types-requests",
     "types-markdown",
     "pytest-cov>=7.1",
@@ -116,3 +116,14 @@ max-complexity = 15
 
 [tool.ty.environment]
 python-version = "3.12"
+
+[tool.ty.rules]
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-unresolved-reference = "error"
+redundant-cast = "error"
+unused-ignore-comment = "error"
+unused-type-ignore-comment = "error"
+
+[tool.ty.terminal]
+error-on-warning = true

@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -316,7 +316,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1" },
     { name = "responses", specifier = ">=0.26" },
     { name = "ruff", specifier = ">=0.17" },
-    { name = "ty", specifier = ">=0.0.107" },
+    { name = "ty", specifier = ">=0.0.115" },
     { name = "types-markdown" },
     { name = "types-requests" },
 ]
