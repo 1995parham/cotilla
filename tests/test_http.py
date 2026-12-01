@@ -99,12 +99,14 @@ def two_pages_of_messages(http):
     return first, second
 
 
-def test_messages_come_oldest_first(teams, two_pages_of_messages):
+@pytest.mark.usefixtures("two_pages_of_messages")
+def test_messages_come_oldest_first(teams):
     got = teams.messages("19:alerts-prod@thread.v2", 50, None)
     assert [m["content"] for m in got] == [f"<p>message {i}</p>" for i in range(1, 6)]
 
 
-def test_messages_stop_at_since(teams, two_pages_of_messages):
+@pytest.mark.usefixtures("two_pages_of_messages")
+def test_messages_stop_at_since(teams):
     got = teams.messages("19:alerts-prod@thread.v2", 50, "2026-11-30T10:03:00.000Z")
     assert [m["content"] for m in got] == ["<p>message 3</p>", "<p>message 4</p>", "<p>message 5</p>"]
 
@@ -228,7 +230,8 @@ def test_csa_sends_the_bearer_token_and_the_flags(teams, http, scoped):
     assert scoped == [client.CSA_SCOPE]
 
 
-def test_folder_actions_carry_the_hierarchy_version(teams, http, scoped):
+@pytest.mark.usefixtures("scoped")
+def test_folder_actions_carry_the_hierarchy_version(teams, http):
     url = f"{CSA}/v1/teams/users/me/conversationFolders"
     http.get(url, json={"folderHierarchyVersion": 7})
     http.post(url, json={})
@@ -239,7 +242,8 @@ def test_folder_actions_carry_the_hierarchy_version(teams, http, scoped):
     assert body["actions"] == [{"action": "ReorderFolders"}]
 
 
-def test_channels_flatten_the_teams(teams, http, scoped):
+@pytest.mark.usefixtures("scoped")
+def test_channels_flatten_the_teams(teams, http):
     team = {
         "id": "19:team@thread.tacv2",
         "tenantId": "00000000-0000-4000-8000-000000000002",
@@ -267,7 +271,8 @@ def test_channels_flatten_the_teams(teams, http, scoped):
         ({"json": ["not", "an", "object"]}, '["not", "an", "object"]'),
     ],
 )
-def test_csa_errors(teams, http, scoped, kwargs, shown):
+@pytest.mark.usefixtures("scoped")
+def test_csa_errors(teams, http, kwargs, shown):
     http.get(f"{CSA}/v1/teams/users/me/conversationFolders", status=502, **kwargs)
     with pytest.raises(CotillaError) as e:
         teams.folders()
@@ -291,7 +296,8 @@ def test_channel_notify_posts_to_nss(teams, http, scoped):
     assert scoped == [client.UIS_SCOPE]
 
 
-def test_channel_notify_failure(teams, http, scoped):
+@pytest.mark.usefixtures("scoped")
+def test_channel_notify_failure(teams, http):
     http.post(NSS_CHANNEL, status=400, body="bad level")
     with pytest.raises(CotillaError, match=re.escape("nss 19:general@thread.tacv2 -> HTTP 400 bad level")):
         teams.channel_notify("19:team@thread.tacv2", "19:general@thread.tacv2", "t", {})

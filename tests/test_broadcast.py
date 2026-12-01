@@ -46,7 +46,8 @@ def test_load_groups_missing_file_is_empty(tmp_path):
     assert config.load_groups(tmp_path / "none.json") == {}
 
 
-def test_unknown_group(groups):
+@pytest.mark.usefixtures("groups")
+def test_unknown_group():
     with pytest.raises(CotillaError, match="no group"):
         ops.op_broadcast("announcements", "hi")
 

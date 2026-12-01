@@ -75,7 +75,8 @@ def app(monkeypatch):
     return fake
 
 
-def test_token_without_an_account_says_not_logged_in(app):
+@pytest.mark.usefixtures("app")
+def test_token_without_an_account_says_not_logged_in():
     with pytest.raises(CotillaError, match="not logged in"):
         auth.token()
 
