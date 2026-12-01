@@ -95,7 +95,8 @@ def _logout(_args: argparse.Namespace) -> None:
     config.TOKEN.unlink(missing_ok=True)
     config.SKYPE.unlink(missing_ok=True)
     config.LEGACY_SKYPE.unlink(missing_ok=True)
-    print("removed the token caches")
+    config.names_path().unlink(missing_ok=True)
+    print("removed the token caches and the name cache")
 
 
 def _mcp(_args: argparse.Namespace) -> None:

@@ -56,9 +56,11 @@ These tools act on the user's own Microsoft Teams account: what they send appear
 - `open_chat` makes the one-on-one chat with a person (object id or MRI) that `send` then uses;
   `show_channel` joins channels the team list hides.
 - `chat` takes a conversation id, a Teams message link, an alias or a title. Reads take a part
-  of a title; writes take only the whole title. A channel of the user's teams is also found as
-  "Team / Channel" or by its name. If a title matches several chats the call fails with the
-  candidates: ask which one; never guess a recipient.
+  of a title; writes take only the whole title. A one-on-one is titled with the other person's
+  name once cotilla has read a message of theirs, else "1:1 with" the start of their id. A
+  channel of the user's teams is also found as "Team / Channel" or by its name. If a title
+  matches several chats the call fails with the candidates: ask which one; never guess a
+  recipient.
 - Start with `catchup` (what is new in each unread chat since it was last read) or `mentions`
   (who mentioned the user), then `waiting` (who wrote last and may wait for an answer), `chats`
   with `unread`, or `sections`. Read a conversation with `history`, a channel thread with

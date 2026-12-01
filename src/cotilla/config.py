@@ -14,16 +14,20 @@
                      and reading up to a message or marking a chat unread (default: off)
 
 The short-lived skype token is cached under XDG_STATE_HOME, in a file of its own per login (see
-`skype_path`), so two servers signed in to different accounts never overwrite each other's. Other
+`skype_path`), so two servers signed in to different accounts never overwrite each other's. The
+names of the people whose messages cotilla read are kept beside it, also per login (`names_path`),
+to name a one-on-one after the other person when the user wrote its last message. Other
 modules read these names as `config.TOKEN` and so on, at call time, so that a test can point them
 somewhere else.
 """
 
+import contextlib
 import hashlib
 import json
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
 
 from cotilla.errors import CotillaError
@@ -42,10 +46,19 @@ EXPERIMENTAL = os.environ.get("COTILLA_EXPERIMENTAL", "").strip().lower() in {"1
 UPLOAD_DIR = Path(os.environ["COTILLA_UPLOAD_DIR"]).expanduser() if os.environ.get("COTILLA_UPLOAD_DIR") else None
 
 
+def login_name(token: Path, profile: str = "") -> str:
+    """The name of one login's state files: the profile, or a hash of the token cache's path."""
+    return profile or hashlib.sha256(str(token.absolute()).encode()).hexdigest()[:8]
+
+
 def skype_path(token: Path, profile: str = "") -> Path:
-    """The skype token cache of one login: named by the profile, or by a hash of the token cache's path."""
-    name = profile or hashlib.sha256(str(token.absolute()).encode()).hexdigest()[:8]
-    return STATE / f"skype-{name}.json"
+    """The skype token cache of one login."""
+    return STATE / f"skype-{login_name(token, profile)}.json"
+
+
+def names_path() -> Path:
+    """The name cache of the current login ({MRI: display name}), read from STATE, TOKEN and PROFILE at call time."""
+    return STATE / f"names-{login_name(TOKEN, PROFILE)}.json"
 
 
 SKYPE = skype_path(TOKEN, PROFILE)
@@ -93,3 +106,32 @@ def load_groups(path: Path | None = None) -> dict[str, list[str]]:
     if not isinstance(data, dict) or not all(isinstance(v, list) for v in data.values()):
         raise CotillaError(f"{path}: expected an object of group name -> list of chats")
     return data
+
+
+_NAMES_LOCK = threading.Lock()  # the threads of one MCP server take turns to update the name cache
+
+
+def load_names() -> dict[str, str]:
+    """{MRI: display name} of the people cotilla has seen write; {} when the cache is missing or unreadable."""
+    try:
+        data = json.loads(names_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and k and v}
+
+
+def remember_names(seen: dict[str, str]) -> None:
+    """Add `seen` ({MRI: display name}) to the name cache, a newer name over an older one.
+
+    The file is written (0600, atomically) only when it would change. It is a cache: a cache that
+    cannot be read is started again, and one that cannot be written is left as it was.
+    """
+    seen = {k: v for k, v in seen.items() if k and v}
+    with _NAMES_LOCK:
+        names = load_names()
+        if all(names.get(k) == v for k, v in seen.items()):
+            return
+        with contextlib.suppress(OSError):
+            write_private(names_path(), json.dumps(names | seen, ensure_ascii=False, indent=1, sort_keys=True) + "\n")

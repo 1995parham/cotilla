@@ -13,7 +13,7 @@ from urllib.parse import quote
 from cotilla import config
 from cotilla.auth import skype
 from cotilla.client import Teams
-from cotilla.config import load_aliases, load_groups
+from cotilla.config import load_aliases, load_groups, load_names, remember_names
 from cotilla.errors import CotillaError
 from cotilla.text import (
     before,
@@ -111,11 +111,25 @@ def target_of(t: Teams, ref: str) -> dict:
 
 
 def list_chats(t: Teams, limit: int = 300) -> list[dict]:
+    """The `limit` most recent conversations, newest first, system ones aside.
+
+    A one-on-one is named after the other person: from the last messages listed, else from the
+    name cache, which every read of messages fills (see `remember`).
+    """
     convs, me = t.conversations(limit), t.sk.get("me")
-    names = member_names(convs, me)
+    seen = member_names(convs, me)
+    remember_names(seen)
+    names = load_names() | seen
     chats = [summarise(conv, me, names) for conv in convs]
     chats = [x for x in chats if x["kind"] != "system"]
     return sorted(chats, key=lambda x: x["last"] or "", reverse=True)
+
+
+def remember(raws: list[dict], me: str | None) -> dict[str, str]:
+    """Add the senders of `raws` (raw messages, the user aside) to the name cache; their {MRI: name}."""
+    seen = names_in(raws, me)
+    remember_names(seen)
+    return seen
 
 
 def candidates(chats: list[dict]) -> str:
@@ -242,11 +256,13 @@ def op_history(
     t = Teams()
     cid = resolve(t, chat)
     kept: list[dict] = []
+    raws: list[dict] = []
     more = False
     for n, raw in enumerate(t.pages(thread_id(cid, thread), since)):
         if n >= max(limit * HISTORY_SCAN, HISTORY_FLOOR):
             more = True  # a long run of events: stop reading rather than page through all of it
             break
+        raws.append(raw)
         m = simplify_msg(raw, t.sk.get("me"), thread_id(cid, thread))
         if not chatty(m, include_deleted):
             continue
@@ -254,6 +270,7 @@ def op_history(
             more = True
             break
         kept.append(m)
+    remember(raws, t.sk.get("me"))
     if kind({"id": cid}) == "channel" and not thread:
         count_replies(kept)
     return {"id": cid, "messages": [shorten(m, compact, max_chars) for m in chronological(kept)], "more": more}
@@ -303,12 +320,14 @@ def op_catchup(section: str | None = None, per_chat: int = 10, compact: bool = T
         unread = [x for x in unread if x["id"] in ids]
     me = t.sk.get("me")
     out, skipped = [], []
+    seen: dict[str, str] = {}  # {MRI: name} of everyone whose message was read, for the name cache
     for x in unread:
         read_at = datetime.fromtimestamp(x["readMs"] / 1000, UTC)
         new: list[dict] = []
         more = False
         try:
             for raw in islice(t.pages(x["id"], utc(read_at)), SEARCH_DEPTH):
+                seen |= names_in([raw], me)
                 m = simplify_msg(raw, me, x["id"])
                 if not chatty(m) or m["mine"] or before(m["created"], read_at + timedelta(milliseconds=1)):
                     continue
@@ -321,6 +340,7 @@ def op_catchup(section: str | None = None, per_chat: int = 10, compact: bool = T
             continue
         rows = [shorten(m, compact, None) for m in chronological(new)]
         out.append({"chatId": x["id"], "chat": x["title"], "kind": x["kind"], "messages": rows, "more": more})
+    remember_names(seen)
     return {"chats": out, "skipped": skipped}
 
 
@@ -375,6 +395,7 @@ def op_search(query: str, days: int = 14, chats: int = 50, limit: int = 30, full
             continue
         total += len(found)
         kept += [h for _, h in newest(found, start)[:per_chat]]
+    remember_names(seen)
     hits = [h | {"chat": named(h["chatId"], h["chat"], me, seen)} for _, h in newest(kept, start)[:limit]]
     return {
         "hits": hits if full else [compact_hit(h, query) for h in hits],
@@ -445,6 +466,7 @@ def feed_mentions(t: Teams, since: str) -> list[dict]:
     me = t.sk.get("me")
     rows = [r for r in (feed_row(raw) for raw in islice(t.pages(FEED, since), SEARCH_DEPTH)) if r]
     names = {o: r["from"] for r in rows if r["from"] and (o := other_member(r["chatId"], me))}
+    remember_names(names)
     return [r | {"chat": named(r["chatId"], r["chat"], me, names)} for r in rows]
 
 
@@ -452,19 +474,23 @@ def scan_mentions(t: Teams, since: str, chats: int, skipped: list[dict]) -> list
     """The messages that @mention the user in the `chats` most recently active conversations since `since`."""
     start = instant(since) or datetime.now(UTC)
     me, rows = t.sk.get("me"), []
+    seen: dict[str, str] = {}  # {MRI: name} of everyone whose message was read, for the name cache
     for x in list_chats(t, chats):
         if before(x["last"], start):
             continue
         try:
             for raw in islice(t.pages(x["id"], since), SEARCH_DEPTH):
+                sender = names_in([raw], me)
+                seen |= sender
                 m = simplify_msg(raw, me, x["id"])
                 if m["mentionsMe"] and not m["mine"] and chatty(m):
-                    row = {"kind": "mention", "chat": named(x["id"], x["title"], me, names_in([raw], me))}
+                    row = {"kind": "mention", "chat": named(x["id"], x["title"], me, sender)}
                     row |= {"chatId": x["id"]}
                     row |= {k: m[k] for k in ("id", "from", "created", "link")}
                     rows.append(row | {"text": snippet(m["text"], "")})
         except CotillaError as e:
             skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
+    remember_names(seen)
     return rows
 
 
@@ -560,11 +586,15 @@ def find_message(t: Teams, conv: str, message: str, depth: int = MESSAGE_DEPTH) 
     me = t.sk.get("me")
     if config.EXPERIMENTAL:
         try:
-            return simplify_msg(t.message(conv, message), me, conv)
+            raw = t.message(conv, message)
         except CotillaError:
             pass  # the route is unproven: fall back to the scan
+        else:
+            remember([raw], me)
+            return simplify_msg(raw, me, conv)
     for m in islice(t.pages(conv, None), depth):
         if m.get("id") == message:
+            remember([m], me)
             return simplify_msg(m, me, conv)
     raise CotillaError(f"no message {message} among the last {depth} of {conv}")
 
@@ -594,7 +624,9 @@ def op_get(chat: str, message: str | None = None, context: int = 0) -> dict:
     newer: list[dict] = []  # newest first
     older: list[dict] = []  # newest first
     found = None
+    raws: list[dict] = []
     for raw in islice(t.pages(conv, None), MESSAGE_DEPTH):
+        raws.append(raw)
         m = simplify_msg(raw, me, conv)
         if found is None and m["id"] == message:
             found = m
@@ -602,6 +634,7 @@ def op_get(chat: str, message: str | None = None, context: int = 0) -> dict:
             (newer if found is None else older).append(m)
             if len(older) >= context:
                 break
+    remember(raws, me)
     if found is None:
         raise CotillaError(f"no message {message} among the last {MESSAGE_DEPTH} of {conv}")
     # the listing is not always in arrival order: place the neighbours around the message by their times
@@ -621,7 +654,7 @@ def op_react(
     m = find_message(t, cid, message)
     out = {
         "chat": cid,
-        "title": x["title"],
+        "title": named(cid, x["title"], t.sk.get("me"), load_names()),
         "kind": x["kind"],
         "message": message,
         "from": m["from"],

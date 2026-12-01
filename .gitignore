@@ -7,6 +7,7 @@ aliases.json
 groups.json
 skype.json
 skype-*.json
+names-*.json
 
 # --- python ---
 __pycache__/

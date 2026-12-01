@@ -217,8 +217,10 @@ def test_logout_removes_the_token_caches(capsys):
     config.TOKEN.write_text("{}")
     config.SKYPE.write_text("{}")
     config.LEGACY_SKYPE.write_text("{}")
+    config.names_path().write_text("{}")
     cli.main(["logout"])
     assert not config.TOKEN.exists()
     assert not config.SKYPE.exists()
     assert not config.LEGACY_SKYPE.exists()
-    assert capsys.readouterr().out == "removed the token caches\n"
+    assert not config.names_path().exists()
+    assert capsys.readouterr().out == "removed the token caches and the name cache\n"

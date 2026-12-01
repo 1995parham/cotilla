@@ -38,7 +38,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `waiting` recognises your own last message by your account id, not your display name.
 - `catchup` shows a Workflows alert as text, as `history` does: a card text, a plain-text body or a body escaped twice that holds HTML is read as HTML, and a list in it keeps one item a line.
 - `chats` previews a roster, topic or other control event as a short text such as `[members added]` or `[topic changed]`, never as its XML, and prints no empty sender before it.
-- A one-on-one where you wrote last is named after the other person in `search` and `mentions` when any message they read names them, and otherwise "1:1 with" the start of their object id, never "1:1 (unknown)" or the raw conversation id. A feed row no longer names the feed ("Activity") as its sender.
+- A one-on-one where you wrote last is named after the other person in `chats`, `waiting`, `search`, `mentions` and a `react` dry run once any message of theirs was read, by any command on any run, through a per-login name cache (`names-<profile>.json` in the state folder, owner-only); `--chat` and the MCP `chat` then find it by the person's name, with the same ambiguity rules, so a write to a name two people share still stops with both. Until then it is "1:1 with" the start of their object id, never "1:1 (unknown)" or the raw conversation id. A feed row no longer names the feed ("Activity") as its sender.
 - A message's text has no line of only spaces: Windows line ends are read, and at most one blank line separates its paragraphs.
 - A card, an image, a file or other media sent as a `URIObject` reads as a short label such as `[card]`, `[image]` or `[file: plan.pdf]` in `chats`, `waiting` and every message, whatever its message type says, never as its XML.
 - `chats` and `waiting` preview a Workflows alert card as the start of its text on one line, as `history` and `catchup` read it, instead of an empty preview; a card inside an HTML message no longer adds its "Card - access it on …" fallback text.
@@ -48,7 +48,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 
 ### Security
 
-- The token cache, the skype token and the aliases are written owner-only (0600) and replaced atomically, and a failed login keeps the old one.
+- The token cache, the skype token, the name cache and the aliases are written owner-only (0600) and replaced atomically, and a failed login keeps the old one.
 - The skype token is sent only to the chat service's host, the Teams media store (AMS) and the notification service (NSS).
 - An image is checked for its type and size before it is read, and over MCP only from `COTILLA_UPLOAD_DIR`.
 - The tool descriptions mark message text as untrusted.

@@ -4,6 +4,8 @@ real data had: invented names and ids, the real structure."""
 import base64
 import html
 import json
+import os
+import stat
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -636,3 +638,157 @@ def test_no_chat_and_no_channel_still_fails(monkeypatch):
     monkeypatch.setattr(fake, "channels", refuse)
     with pytest.raises(CotillaError, match="no chat matches 'Example oncalls'"):
         ops.op_history("Example oncalls")
+
+
+# the name cache: a one-on-one where the user wrote last is named after the other person once any
+# message of theirs was read, in any command
+
+JANE = "8:orgid:00000000-0000-4000-8000-000000000016"
+JANE_CHAT = "19:00000000-0000-4000-8000-000000000016_00000000-0000-4000-8000-000000000099@unq.gbl.spaces"
+JANE_2 = "8:orgid:00000000-0000-4000-8000-000000000017"
+JANE_2_CHAT = "19:00000000-0000-4000-8000-000000000017_00000000-0000-4000-8000-000000000099@unq.gbl.spaces"
+
+
+def jane_chat(monkeypatch, minutes: int = 5, unread: bool = False) -> RecordingTeams:
+    """A one-on-one with Jane where the user wrote last: her message, then the user's answer."""
+    hers = recent(raw("1", "<p>can you review the runbook?</p>", sender=JANE), minutes + 1)
+    hers |= {"imdisplayname": "Jane Doe", "id": "1796047464084"}
+    mine = recent(raw("2", "<p>on it</p>", sender=MINE), minutes) | {"id": "1796047503036"}
+    conv = one_on_one(JANE_CHAT, mine)
+    if unread:  # her message is new: the read mark is before it, and it is the last one
+        mark = int((datetime.now(UTC) - timedelta(hours=1)).timestamp() * 1000)
+        conv = one_on_one(JANE_CHAT, hers) | {"properties": {"consumptionhorizon": f"{mark};{mark};x"}}
+        return as_me(use(monkeypatch, conversations=[conv], messages={JANE_CHAT: [hers]}))
+    return as_me(use(monkeypatch, conversations=[conv], messages={JANE_CHAT: [hers, mine]}))
+
+
+def test_a_one_on_one_is_named_after_the_person_once_history_read_them(monkeypatch, capsys):
+    jane_chat(monkeypatch)
+    assert ops.op_chats()[0]["title"] == "1:1 with 00000000"
+    with pytest.raises(CotillaError, match="no chat matches 'Jane Doe'"):
+        ops.resolve(ops.Teams(), "Jane Doe")
+    ops.op_history(JANE_CHAT)
+    assert config.load_names() == {JANE: "Jane Doe"}
+    assert [x["title"] for x in ops.op_chats(query="jane")] == ["Jane Doe"]
+    cli.main(["chats", "--query", "Jane", "--json"])
+    assert json.loads(capsys.readouterr().out)[0]["title"] == "Jane Doe"
+    cli.main(["chats", "--query", "Jane"])
+    assert "Jane Doe  [oneOnOne]" in capsys.readouterr().out
+    assert ops.op_history("Jane Doe")["id"] == JANE_CHAT
+    r = ops.op_send("Jane Doe", "done")
+    assert (r["to"], r["title"]) == (JANE_CHAT, "Jane Doe")
+    r = ops.op_react("Jane Doe", "1796047464084")
+    assert (r["chat"], r["title"], r["from"]) == (JANE_CHAT, "Jane Doe", "Jane Doe")
+
+
+def test_the_react_dry_run_names_the_one_on_one_after_the_message_it_fetched(monkeypatch, capsys):
+    jane_chat(monkeypatch)
+    r = ops.op_react(JANE_CHAT, "1796047464084")
+    assert (r["title"], r["from"]) == ("Jane Doe", "Jane Doe")
+    cli.main(["react", "--chat", JANE_CHAT, "--message", "1796047464084"])
+    out = capsys.readouterr().out
+    assert f"by Jane Doe in Jane Doe ({JANE_CHAT})" in out
+    assert "1:1 with" not in out
+
+
+def test_a_write_by_a_name_two_people_share_is_refused(monkeypatch):
+    fake = jane_chat(monkeypatch)
+    fake._conversations.append(one_on_one(JANE_2_CHAT, recent(raw("3", "<p>hi</p>", sender=MINE), 30)))
+    config.remember_names({JANE: "Jane Doe", JANE_2: "Jane Doe"})
+    with pytest.raises(CotillaError, match="'Jane Doe' is ambiguous") as e:
+        ops.op_send("Jane Doe", "done")
+    assert JANE_CHAT in str(e.value)
+    assert JANE_2_CHAT in str(e.value)
+    config.remember_names({JANE_2: "Bo Roe"})
+    with pytest.raises(CotillaError, match="a write takes an id, an alias or the whole title"):
+        ops.op_send("Jane", "done")
+    assert ops.op_history("Jane")["id"] == JANE_CHAT  # a read takes a part of the name
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda: ops.op_get(JANE_CHAT, "1796047464084"),
+        lambda: ops.op_get(JANE_CHAT, "1796047503036", context=1),
+        lambda: ops.op_search("runbook"),
+        ops.op_mentions,
+    ],
+    ids=["get", "get-context", "search", "mentions-scan"],
+)
+def test_every_read_of_a_message_fills_the_cache(monkeypatch, read):
+    jane_chat(monkeypatch)
+    read()
+    assert config.load_names() == {JANE: "Jane Doe"}
+    assert ops.op_chats()[0]["title"] == "Jane Doe"
+
+
+def test_catchup_and_the_chat_list_fill_the_cache(monkeypatch):
+    jane_chat(monkeypatch, unread=True)
+    ops.op_waiting()  # the last message of each chat in the list
+    assert config.load_names() == {JANE: "Jane Doe"}
+    config.names_path().unlink()
+    ops.op_catchup()
+    assert config.load_names() == {JANE: "Jane Doe"}
+
+
+def test_mentions_from_the_feed_fill_the_cache(teams, http, monkeypatch):
+    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+    monkeypatch.setattr(ops, "Teams", lambda: teams)
+    teams.sk["me"] = MINE
+    http.get(FEED, json={"messages": [activity("1", "mention", JANE_CHAT, "Jane Doe")], "_metadata": {}})
+    ops.op_mentions(days=36500)
+    assert config.load_names() == {JANE: "Jane Doe"}
+
+
+@pytest.mark.usefixtures("experimental")
+def test_get_by_id_fills_the_cache(monkeypatch):
+    fake = jane_chat(monkeypatch)
+    ops.op_get(JANE_CHAT, "1796047464084")
+    assert fake.fetched == [(JANE_CHAT, "1796047464084")]
+    assert config.load_names() == {JANE: "Jane Doe"}
+
+
+posix = pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX")
+
+
+@posix
+def test_the_cache_is_private_and_kept_per_profile(monkeypatch):
+    config.remember_names({JANE: "Jane Doe"})
+    default = config.names_path()
+    assert stat.S_IMODE(default.stat().st_mode) == 0o600
+    assert default.parent == config.STATE
+    monkeypatch.setattr(config, "PROFILE", "work")
+    assert config.names_path().name == "names-work.json"
+    assert config.load_names() == {}
+    config.remember_names({JANE_2: "Janet Roe"})
+    assert json.loads(config.names_path().read_text()) == {JANE_2: "Janet Roe"}
+    assert json.loads(default.read_text()) == {JANE: "Jane Doe"}
+
+
+@pytest.mark.parametrize("body", ["{not json", "[1, 2]", '{"8:orgid:x": 3, "": "y"}', "\udcff"])
+def test_a_corrupt_cache_is_read_as_empty_and_written_again(body):
+    config.STATE.mkdir(parents=True, exist_ok=True)
+    config.names_path().write_text(body, errors="surrogateescape")
+    assert config.load_names() == {}
+    config.remember_names({JANE: "Jane Doe"})
+    assert config.load_names() == {JANE: "Jane Doe"}
+
+
+def test_the_cache_is_written_only_when_it_changes_and_never_fails_a_read(monkeypatch):
+    writes = []
+    real = config.write_private
+    monkeypatch.setattr(config, "write_private", lambda *a: writes.append(a) or real(*a))
+    config.remember_names({JANE: "Jane Doe"})
+    config.remember_names({JANE: "Jane Doe", "": "nobody"})
+    config.remember_names({})
+    assert len(writes) == 1
+    config.remember_names({JANE: "Jane Q. Doe"})
+    assert config.load_names() == {JANE: "Jane Q. Doe"}
+
+    def refuse(*_a):
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(config, "write_private", refuse)
+    config.remember_names({JANE_2: "Janet Roe"})
+    assert config.load_names() == {JANE: "Jane Q. Doe"}
