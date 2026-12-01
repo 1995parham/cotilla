@@ -1,10 +1,16 @@
 """Regressions from the first run against a live account, each on an anonymised copy of the shape the
 real data had: invented names and ids, the real structure."""
 
+import base64
+import html
+import json
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from conftest import CHAT, ME, RecordingTeams
 
 from cotilla import cli, ops, text
+from cotilla.text import utc
 
 GROUP = "19:0123456789abcdef0123456789abcdef@thread.v2"
 ADA = "8:orgid:00000000-0000-4000-8000-000000000011"
@@ -60,3 +66,66 @@ def test_history_and_get_show_the_paragraphs_with_one_blank_line(monkeypatch, ca
 
 def test_tidy_keeps_the_indent_of_a_line():
     assert text.tidy("a\r\n    indented\rb") == "a\n    indented\nb"
+
+
+# Workflows alerts: catchup shows them as history does
+
+ALERT_HTML = (
+    '<p><strong>🔗 <a href="https://alertmanager.example/#/alerts">View in Alertmanager</a></strong></p>\r\n'
+    "<ul>\r\n<li>🔥 Pod api-7f9c has restarted 3 times</li>\r\n<li>🔥 Pod web-1a2b has restarted 5 times</li>\r\n</ul>"
+)
+ALERT_TEXT = "🔗 View in Alertmanager\n• 🔥 Pod api-7f9c has restarted 3 times\n• 🔥 Pod web-1a2b has restarted 5 times"
+
+
+def workflows_card(*texts: str) -> str:
+    """The URIObject a Workflows alert arrives as, its Adaptive Card in base64."""
+    card = {
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": [{"type": "TextBlock", "text": t, "wrap": True} for t in texts],
+    }
+    b64 = base64.b64encode(json.dumps(card).encode()).decode()
+    return (
+        '<URIObject type="SWIFT.1" url_thumbnail="https://example.com/thumb"><Title>Card</Title>'
+        "<Description>Card - access it on https://go.skype.com/cards.unsupported.</Description>"
+        f'<Swift b64="{b64}"/></URIObject>'
+    )
+
+
+ALERTS = [
+    raw("1", workflows_card("Firing: KubePodCrashLooping", ALERT_HTML), "RichText/Media_Card"),
+    raw("2", ALERT_HTML, "Text"),
+    raw("3", html.escape(ALERT_HTML), "RichText/Html"),
+]
+
+
+@pytest.mark.parametrize("message", ALERTS, ids=["card", "text-typed", "escaped-twice"])
+def test_an_alert_in_html_reads_as_text(message):
+    shown = text.simplify_msg(message, ME)["text"]
+    assert "<" not in shown
+    assert shown.endswith(ALERT_TEXT)
+
+
+def test_catchup_shows_an_alert_as_history_does(monkeypatch, capsys):
+    now = datetime.now(UTC)
+    msgs = [m | {"originalarrivaltime": utc(now - timedelta(minutes=10 - i))} for i, m in enumerate(ALERTS)]
+    mark = int((now - timedelta(hours=1)).timestamp() * 1000)
+    conv = {
+        "id": GROUP,
+        "threadProperties": {"topic": "alerts-prod"},
+        "properties": {"consumptionhorizon": f"{mark};{mark};x"},
+        "lastMessage": msgs[-1],
+    }
+    use(monkeypatch, conversations=[conv], messages={GROUP: msgs})
+    history = [m["text"] for m in ops.op_history(GROUP)["messages"]]
+    (chat,) = ops.op_catchup()["chats"]
+    assert [m["text"] for m in chat["messages"]] == history
+    assert all("<" not in t for t in history)
+    cli.main(["catchup"])
+    out = capsys.readouterr().out
+    assert "<p>" not in out
+    assert out.count("  • 🔥 Pod api-7f9c has restarted 3 times") == 3
+
+
+def test_plain_text_that_only_mentions_a_tag_is_kept():
+    assert text.text_of("use <p> for a paragraph", "Text") == "use <p> for a paragraph"

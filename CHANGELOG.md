@@ -35,6 +35,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - Markdown sends HTML in the text as text, so `List<String>` arrives as written.
 - Time windows compare instants in UTC, so a message near the edge is never lost to a time zone.
 - `waiting` recognises your own last message by your account id, not your display name.
+- `catchup` shows a Workflows alert as text, as `history` does: a card text, a plain-text body or a body escaped twice that holds HTML is read as HTML, and a list in it keeps one item a line.
 - A message's text has no line of only spaces: Windows line ends are read, and at most one blank line separates its paragraphs.
 
 ### Security

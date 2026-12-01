@@ -63,7 +63,7 @@ The chat service has no search endpoint, so `search` reads the recent history of
 
 When the chat service answers 429 or 503, cotilla waits as its `Retry-After` header asks (at most 30 seconds) and tries again, up to three times. Any other 5xx answer or a timeout is retried once, but only for a request that is safe to repeat, so a message is never sent twice. When the skype token is refused (401), cotilla gets a new one and repeats the request once. The skype token is only ever sent to the chat service's host, the Teams media store (AMS, for images) and the notification service (NSS, for channel notifications).
 
-Alerts that Power Automate (Workflows) posts arrive as Adaptive Cards, which the chat service shows only as "Card - access it on …". cotilla decodes the card and returns its text, so an alert channel reads like any other.
+Alerts that Power Automate (Workflows) posts arrive as Adaptive Cards, which the chat service shows only as "Card - access it on …". cotilla decodes the card and returns its text, so an alert channel reads like any other. An alert written in HTML (a card text, or a plain-text message, that holds `<p>` and `<ul>`) comes back as text too, the same in `history`, `get`, `search` and `catchup`.
 
 ### Triage
 

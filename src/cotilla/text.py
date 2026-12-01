@@ -74,8 +74,13 @@ def _reply(m: re.Match) -> str:
     return "\n" + "\n".join(f"> {line}" for line in said.splitlines()) + "\n"
 
 
+# A block tag, the space around which HTML does not show: "</li>\r\n<li>" is one line break, not two.
+BLOCK = re.compile(r"(?i)\s*(</?(?:p|div|ul|ol|li|table|thead|tbody|tr|td|th|h[1-6]|blockquote)\b[^>]*>|<br\s*/?>)\s*")
+
+
 def _untag(content: str) -> str:
     """Message HTML as text, its entities still escaped: emoji, images and quotes kept as text."""
+    content = BLOCK.sub(r"\1", content)
     content = REPLY.sub(_reply, content)
     content = IMG.sub(_img, content)
     content = EMOJI.sub(lambda m: attr(m.group(0), "alt"), content)
@@ -97,12 +102,23 @@ def tidy(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
+# A text that opens with one of these tags and closes a tag is HTML, whatever its message type says.
+HTMLISH = re.compile(r"(?is)^\s*<(?:p|div|span|ul|ol|li|strong|b|i|em|a|br|table|h[1-6]|blockquote)\b[^>]*>.*</\w+>")
+
+
 def text_of(content: str | None, mtype: str | None = "RichText/Html") -> str:
-    """The text of a message: plain text as it is, HTML without its tags and entities, both tidied."""
+    """The text of a message: plain text as it is, HTML without its tags and entities, both tidied.
+
+    A plain-text body or a card text that is HTML all the same (a Workflows alert), and HTML that
+    was escaped twice, are read as HTML too: no tag ever reaches the text.
+    """
     content = clean(content or "")
-    if mtype and "Html" not in mtype:  # plain text: a "<" or an "&amp;" in it is what the sender typed
-        return tidy(content)
-    return tidy(html.unescape(_untag(content)).replace("\xa0", " "))
+    if mtype and "Html" not in mtype and not HTMLISH.match(content):
+        return tidy(content)  # plain text: a "<" or an "&amp;" in it is what the sender typed
+    out = html.unescape(_untag(content))
+    if HTMLISH.match(out):  # escaped twice: the first pass only unescaped the tags
+        out = html.unescape(_untag(out))
+    return tidy(out.replace("\xa0", " "))
 
 
 def card_texts(content: str | None) -> list[str]:
@@ -119,7 +135,7 @@ def card_texts(content: str | None) -> list[str]:
     def walk(o: Any) -> None:
         if isinstance(o, dict):
             if isinstance(o.get("text"), str) and o["text"].strip():
-                out.append(o["text"].strip())
+                out.append(text_of(o["text"]) if HTMLISH.match(o["text"]) else o["text"].strip())
             for v in o.values():
                 walk(v)
         elif isinstance(o, list):
