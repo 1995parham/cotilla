@@ -751,8 +751,8 @@ def op_read(chats: list[str], until: str | None = None, unread: bool = False) ->
             skipped.append({"ref": ref, "chatId": cid, "reason": reason})
             continue
         if until:
-            m = find_message(t, cid, until)
-            horizon, upto[cid] = f"{ms_of(m['created'])};{now};{until}", until
+            at = ms_of(find_message(t, cid, until)["created"])
+            horizon, upto[cid] = f"{at};{at};{until}", until
         elif unread:
             prev = next(islice(t.pages(cid, None), 1, 2), None)
             if prev:

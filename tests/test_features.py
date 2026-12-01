@@ -10,7 +10,7 @@ from conftest import CHAT, ME, RecordingTeams
 
 from cotilla import ops
 from cotilla.errors import CotillaError
-from cotilla.text import message_link, utc
+from cotilla.text import message_link, summarise, utc
 
 PROD = "19:alerts-prod@thread.v2"
 MSGS = f"{CHAT}/v1/users/ME/conversations/19%3Aalerts-prod%40thread.v2/messages"
@@ -404,12 +404,21 @@ def test_read_marks_up_to_the_last_message(monkeypatch, now):
     assert horizons(fake) == [(PROD, f"{ops.ms_of('2026-11-22T10:02:00.000Z')};{now};3")]
 
 
-@pytest.mark.usefixtures("experimental")
-def test_read_until_a_message(monkeypatch, now):
+@pytest.mark.usefixtures("experimental", "now")
+def test_read_until_a_message(monkeypatch):
     fake = read_fixture(monkeypatch)
     r = ops.op_read(["alerts-prod"], until="2")
     assert r["upTo"] == {PROD: "2"}
-    assert horizons(fake) == [(PROD, f"1795341660000;{now};2")]
+    assert horizons(fake) == [(PROD, "1795341660000;1795341660000;2")]
+
+
+@pytest.mark.usefixtures("experimental", "now")
+def test_read_until_leaves_the_later_messages_unread(monkeypatch):
+    fake = read_fixture(monkeypatch)
+    ops.op_read(["alerts-prod"], until="2")
+    ((_, horizon),) = horizons(fake)
+    conv = fake._conversations[0] | {"properties": {"consumptionhorizon": horizon}}
+    assert summarise(conv, ME)["unread"] is True
 
 
 @pytest.mark.usefixtures("experimental")
