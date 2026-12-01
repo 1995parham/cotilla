@@ -1,6 +1,7 @@
 """The HTTP layer, cotilla.client.Teams, against faked chatsvc, AMS, CSA and NSS responses."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -109,7 +110,7 @@ def test_messages_stop_at_since(teams, two_pages_of_messages):
 
 
 def test_messages_stop_at_the_limit(teams, two_pages_of_messages):
-    first, second = two_pages_of_messages
+    _, second = two_pages_of_messages
     got = teams.messages("19:alerts-prod@thread.v2", 2, None)
     assert [m["content"] for m in got] == ["<p>message 4</p>", "<p>message 5</p>"]
     assert second.call_count == 0
@@ -292,7 +293,7 @@ def test_channel_notify_posts_to_nss(teams, http, scoped):
 
 def test_channel_notify_failure(teams, http, scoped):
     http.post(NSS_CHANNEL, status=400, body="bad level")
-    with pytest.raises(CotillaError, match="nss 19:general@thread.tacv2 -> HTTP 400 bad level"):
+    with pytest.raises(CotillaError, match=re.escape("nss 19:general@thread.tacv2 -> HTTP 400 bad level")):
         teams.channel_notify("19:team@thread.tacv2", "19:general@thread.tacv2", "t", {})
 
 

@@ -131,5 +131,5 @@ def test_main_prints_a_cotilla_error_and_exits(monkeypatch):
         raise CotillaError("not logged in")
 
     monkeypatch.setattr(cli, "run", fail)
-    with pytest.raises(SystemExit, match="^cotilla: not logged in$"):
+    with pytest.raises(SystemExit, match=r"^cotilla: not logged in$"):
         cli.main(["whoami"])
