@@ -201,3 +201,72 @@ def test_ams_upload_failure(teams, http):
     http.put(f"{AMS}/0-weu-d1-abc/content/imgpsh", status=413)
     with pytest.raises(CotillaError, match="ams upload 0-weu-d1-abc -> HTTP 413"):
         teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
+
+
+CSA = "https://teams.microsoft.com/api/csa/emea/api"
+
+
+@pytest.fixture
+def scoped(monkeypatch):
+    """Access tokens for CSA and NSS, without MSAL: the scope each call asked for."""
+    asked: list[str] = []
+
+    def token(scope):
+        asked.append(scope)
+        return {"access_token": f"aad-{scope.split('//')[1].split('.')[0]}"}
+
+    monkeypatch.setattr(client, "token", token)
+    return asked
+
+
+def test_csa_sends_the_bearer_token_and_the_flags(teams, http, scoped):
+    flags = matchers.query_param_matcher(client.CSA_Q)
+    bearer = matchers.header_matcher({"Authorization": "Bearer aad-chatsvcagg"})
+    http.get(f"{CSA}/v1/teams/users/me/conversationFolders", json={"conversationFolders": []}, match=[flags, bearer])
+    assert teams.folders() == {"conversationFolders": []}
+    assert scoped == [client.CSA_SCOPE]
+
+
+def test_folder_actions_carry_the_hierarchy_version(teams, http, scoped):
+    url = f"{CSA}/v1/teams/users/me/conversationFolders"
+    http.get(url, json={"folderHierarchyVersion": 7})
+    http.post(url, json={})
+    teams.folder_actions([{"action": "ReorderFolders"}], folderName="Acme")
+    body = json.loads(http.calls[1].request.body)
+    assert body["folderHierarchyVersion"] == 7
+    assert body["folderName"] == "Acme"
+    assert body["actions"] == [{"action": "ReorderFolders"}]
+
+
+def test_channels_flatten_the_teams(teams, http, scoped):
+    team = {
+        "id": "19:team@thread.tacv2",
+        "tenantId": "00000000-0000-4000-8000-000000000002",
+        "displayName": "Acme",
+        "channels": [{"id": "19:general@thread.tacv2", "displayName": "General", "isMember": True}],
+    }
+    http.get(f"{CSA}/v2/teams/users/me", json={"teams": [team]})
+    assert teams.channels() == {
+        "19:general@thread.tacv2": {
+            "team": "19:team@thread.tacv2",
+            "tenant": "00000000-0000-4000-8000-000000000002",
+            "teamName": "Acme",
+            "channel": "General",
+            "member": True,
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "shown"),
+    [
+        ({"json": {"error": "folder not found"}}, "folder not found"),
+        ({"json": {"message": "no error key"}}, '{"message": "no error key"}'),
+        ({"body": "<html>bad gateway</html>"}, "<html>bad gateway</html>"),
+    ],
+)
+def test_csa_errors(teams, http, scoped, kwargs, shown):
+    http.get(f"{CSA}/v1/teams/users/me/conversationFolders", status=502, **kwargs)
+    with pytest.raises(CotillaError) as e:
+        teams.folders()
+    assert str(e.value) == f"csa GET v1/teams/users/me/conversationFolders -> HTTP 502 {shown}"
