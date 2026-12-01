@@ -61,6 +61,15 @@ addopts = ["-q", "-ra"]
 strict = true
 filterwarnings = ["error"]
 
+[tool.coverage.run]
+source = ["cotilla"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 60
+
 [tool.ruff]
 target-version = "py312"
 line-length = 120

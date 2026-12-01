@@ -62,3 +62,9 @@ def test_pytest_is_strict():
     options = PYPROJECT["tool"]["pytest"]["ini_options"]
     assert options["strict"] is True
     assert options["filterwarnings"] == ["error"]
+
+
+def test_coverage_measures_branches_and_has_a_floor():
+    coverage = PYPROJECT["tool"]["coverage"]
+    assert coverage["run"] == {"source": ["cotilla"], "branch": True}
+    assert coverage["report"]["fail_under"] >= 60
