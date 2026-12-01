@@ -4,6 +4,9 @@ import hashlib
 import json
 import stat
 import time
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from itertools import islice
 from pathlib import Path
@@ -131,6 +134,51 @@ def list_chats(t: Teams, limit: int = 300) -> list[dict]:
     chats = [summarise(conv, me, names) for conv in convs]
     chats = [x for x in chats if x["kind"] != "system"]
     return sorted(chats, key=lambda x: x["last"] or "", reverse=True)[:limit]
+
+
+def _attempt[T, R](read: Callable[[T], R], item: T) -> R | CotillaError:
+    """`read(item)`, or the CotillaError it raised: one chat that cannot be read never stops the others."""
+    try:
+        return read(item)
+    except CotillaError as e:
+        return e
+
+
+SKIPPED = CotillaError("not read")  # what each_chat gives for an item its `skip` said not to read
+
+
+def each_chat[T, R](
+    items: Iterable[T], read: Callable[[T], R], skip: Callable[[T], bool] | None = None
+) -> Iterator[tuple[T, R | CotillaError]]:
+    """(item, `read(item)` or its CotillaError) for each of `items`, in their order, read concurrently.
+
+    At most config.WORKERS reads run at once (1 reads them one at a time, in this thread), and only
+    that many are started ahead of the item the caller is at, so a caller that stops early wastes
+    little. An item for which `skip`, asked just before its read would start, is true is not read
+    and comes with SKIPPED. The order, and so the output built from it, is the same whatever the
+    number of workers. A throttled answer holds every read of the session (see `Teams.hold`).
+    """
+    workers = config.WORKERS
+    if workers <= 1:
+        for item in items:
+            yield item, SKIPPED if skip and skip(item) else _attempt(read, item)
+        return
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="cotilla") as pool:
+        rest = iter(items)
+        ahead: deque[tuple[T, Future | None]] = deque()
+
+        def start() -> None:
+            for item in rest:
+                ahead.append((item, None if skip and skip(item) else pool.submit(_attempt, read, item)))
+                return
+
+        for _ in range(workers):
+            start()
+        while ahead:
+            item, future = ahead.popleft()
+            got = SKIPPED if future is None else future.result()
+            yield item, got
+            start()
 
 
 def remember(raws: list[dict], me: str | None) -> dict[str, str]:
@@ -335,23 +383,27 @@ def op_catchup(section: str | None = None, per_chat: int = 10, compact: bool = T
     me = t.sk.get("me")
     out, skipped = [], []
     seen: dict[str, str] = {}  # {MRI: name} of everyone whose message was read, for the name cache
-    for x in unread:
+
+    def read(x: dict) -> tuple[list[dict], bool, dict[str, str]]:
         read_at = datetime.fromtimestamp(x["readMs"] / 1000, UTC)
         new: list[dict] = []
-        more = False
-        try:
-            for raw in islice(t.pages(x["id"], utc(read_at)), SEARCH_DEPTH):
-                seen |= names_in([raw], me)
-                m = simplify_msg(raw, me, x["id"])
-                if not chatty(m) or m["mine"] or before(m["created"], read_at + timedelta(milliseconds=1)):
-                    continue
-                if len(new) >= per_chat:
-                    more = True
-                    break
-                new.append(m)
-        except CotillaError as e:
-            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
+        names: dict[str, str] = {}
+        for raw in islice(t.pages(x["id"], utc(read_at)), SEARCH_DEPTH):
+            names |= names_in([raw], me)
+            m = simplify_msg(raw, me, x["id"])
+            if not chatty(m) or m["mine"] or before(m["created"], read_at + timedelta(milliseconds=1)):
+                continue
+            if len(new) >= per_chat:
+                return new, True, names
+            new.append(m)
+        return new, False, names
+
+    for x, got in each_chat(unread, read):
+        if isinstance(got, CotillaError):
+            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(got)})
             continue
+        new, more, names = got
+        seen |= names
         rows = [shorten(m, compact, None) for m in chronological(new)]
         out.append({"chatId": x["id"], "chat": x["title"], "kind": x["kind"], "messages": rows, "more": more})
     remember_names(seen)
@@ -391,22 +443,31 @@ def op_search(query: str, days: int = 14, chats: int = 50, limit: int = 30, full
     skipped: list[dict] = []
     seen: dict[str, str] = {}  # {MRI: name} of everyone whose message was read, to name the one-on-ones
     total, truncated = 0, False
-    for x in list_chats(t, chats):
-        if before(x["last"], start):
-            continue
-        if len(kept) >= limit and before(x["last"], newest(kept, start)[limit - 1][0]):
-            truncated = True  # every match here would be older than the oldest hit kept
-            continue
+
+    def read(x: dict) -> tuple[list[dict], dict[str, str]]:
         found: list[dict] = []
-        try:
-            for m in islice(t.pages(x["id"], since), SEARCH_DEPTH):
-                seen |= names_in([m], me)
-                s = simplify_msg(m, me, x["id"])
-                if chatty(s) and q in (s["text"] or "").casefold():
-                    found.append({"chat": x["title"], "chatId": x["id"], **s})
-        except CotillaError as e:
-            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
+        names: dict[str, str] = {}
+        for m in islice(t.pages(x["id"], since), SEARCH_DEPTH):
+            names |= names_in([m], me)
+            s = simplify_msg(m, me, x["id"])
+            if chatty(s) and q in (s["text"] or "").casefold():
+                found.append({"chat": x["title"], "chatId": x["id"], **s})
+        return found, names
+
+    # The chats are read ahead of this loop, which keeps the order and the cut of a sequential read:
+    # a chat whose last message is older than the oldest hit kept is dropped as if never read.
+    def stale(x: dict) -> bool:  # every match in it would be older than the oldest hit kept
+        return len(kept) >= limit and before(x["last"], newest(kept, start)[limit - 1][0])
+
+    for x, got in each_chat([x for x in list_chats(t, chats) if not before(x["last"], start)], read, stale):
+        if stale(x):
+            truncated = True
             continue
+        if isinstance(got, CotillaError):
+            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(got)})
+            continue
+        found, names = got
+        seen |= names
         total += len(found)
         kept += [h for _, h in newest(found, start)[:per_chat]]
     remember_names(seen)
@@ -512,17 +573,25 @@ def op_calls(hours: float = CALLS_HOURS, chats: int = CALLS_CHATS, ended: bool =
     done: list[dict] = []
     skipped: list[dict] = []
     seen: dict[str, str] = {}  # {MRI: name} of the senders and participants read, for the name cache
-    for x in list_chats(t, chats):
-        if before(x["last"], start):
+
+    def read(x: dict) -> tuple[list[dict], list[dict], dict[str, str]]:
+        names: dict[str, str] = {}
+        now, then = chat_calls(t, x, since, names)
+        return now, then, names
+
+    titles: dict[str, str] = {}
+    for x, got in each_chat([x for x in list_chats(t, chats) if not before(x["last"], start)], read):
+        if isinstance(got, CotillaError):
+            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(got)})
             continue
-        try:
-            now, then = chat_calls(t, x, since, seen)
-        except CotillaError as e:
-            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
-            continue
-        ongoing += now
-        done += then
+        ongoing += got[0]
+        done += got[1]
+        seen |= got[2]
+        titles[x["id"]] = x["title"]
     remember_names(seen)
+    me = t.sk.get("me")  # a one-on-one is named from every chat read, as a sequential read would
+    ongoing = [c | {"chat": named(c["chatId"], titles[c["chatId"]], me, seen)} for c in ongoing]
+    done = [c | {"chat": named(c["chatId"], titles[c["chatId"]], me, seen)} for c in done]
     return {
         "ongoing": sorted(ongoing, key=lambda c: c["startedAt"] or "", reverse=True),
         "ended": sorted(done, key=lambda c: c["endedAt"] or "", reverse=True) if ended else [],
@@ -594,21 +663,26 @@ def scan_mentions(t: Teams, since: str, chats: int, skipped: list[dict]) -> list
     start = instant(since) or datetime.now(UTC)
     me, rows = t.sk.get("me"), []
     seen: dict[str, str] = {}  # {MRI: name} of everyone whose message was read, for the name cache
-    for x in list_chats(t, chats):
-        if before(x["last"], start):
+
+    def read(x: dict) -> tuple[list[dict], dict[str, str]]:
+        found, names = [], {}
+        for raw in islice(t.pages(x["id"], since), SEARCH_DEPTH):
+            sender = names_in([raw], me)
+            names |= sender
+            m = simplify_msg(raw, me, x["id"])
+            if m["mentionsMe"] and not m["mine"] and chatty(m):
+                row = {"kind": "mention", "chat": named(x["id"], x["title"], me, sender)}
+                row |= {"chatId": x["id"]}
+                row |= {k: m[k] for k in ("id", "from", "created", "link")}
+                found.append(row | {"text": snippet(m["text"], "")})
+        return found, names
+
+    for x, got in each_chat([x for x in list_chats(t, chats) if not before(x["last"], start)], read):
+        if isinstance(got, CotillaError):
+            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(got)})
             continue
-        try:
-            for raw in islice(t.pages(x["id"], since), SEARCH_DEPTH):
-                sender = names_in([raw], me)
-                seen |= sender
-                m = simplify_msg(raw, me, x["id"])
-                if m["mentionsMe"] and not m["mine"] and chatty(m):
-                    row = {"kind": "mention", "chat": named(x["id"], x["title"], me, sender)}
-                    row |= {"chatId": x["id"]}
-                    row |= {k: m[k] for k in ("id", "from", "created", "link")}
-                    rows.append(row | {"text": snippet(m["text"], "")})
-        except CotillaError as e:
-            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
+        rows += got[0]
+        seen |= got[1]
     remember_names(seen)
     return rows
 

@@ -66,6 +66,12 @@
           "description": "Turn on the routes nobody has checked against a live account yet",
           "format": "boolean",
           "default": "false"
+        },
+        {
+          "name": "COTILLA_WORKERS",
+          "description": "How many chats search, mentions, catchup and calls read at once (1 reads one at a time)",
+          "format": "number",
+          "default": "8"
         }
       ]
     }

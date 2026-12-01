@@ -6,10 +6,16 @@ import base64
 import html
 import json
 import os
+import random
+import re
 import stat
+import threading
+import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import test_calls
 from conftest import CHAT, ME, RecordingTeams
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
@@ -886,3 +892,173 @@ def test_mentions_already_apart_get_no_second_space(monkeypatch):
     shown = ops.op_history(GROUP)["messages"][0]["text"]
     assert "LovelaceBo" not in shown
     assert "  " not in shown
+
+
+# speed: the chats are read concurrently, with the same answer as one at a time
+
+CALL_IDS = [f"00000000-0000-4000-8000-0000000001{i:02d}" for i in range(100)]
+
+
+class SlowTeams(RecordingTeams):
+    """Reads that each take a little while, in a shuffled order of completion; one chat fails."""
+
+    def __init__(self, *args, delay: float = 0.0, broken: str | None = None, **kw) -> None:
+        super().__init__(*args, **kw)
+        self.delay, self.broken = delay, broken
+        self.rng = random.Random(7)
+
+    def pages(self, conv: str, since: str | None) -> Iterator[dict]:
+        threading.Event().wait(self.delay or self.rng.uniform(0, 0.004))
+        if conv == self.broken:
+            raise CotillaError("chatsvc GET … -> HTTP 403 not a member")
+        yield from super().pages(conv, since)
+
+
+def busy_chats(delay: float = 0.0, n: int = 24) -> SlowTeams:
+    """`n` recent unread chats, each with a mention of the user about a disk, and a call that ended."""
+    now = datetime.now(UTC)
+    mark = int((now - timedelta(hours=2)).timestamp() * 1000)
+    convs, messages = [], {}
+    for i in range(n):
+        cid = f"19:{i:032x}@thread.v2"
+        tagged = raw("1", f"<p>Me disk {i} is full</p>", properties={"mentions": json.dumps([{"mri": ME}])})
+        tagged |= {"id": f"{i}1", "originalarrivaltime": utc(now - timedelta(minutes=50 + i))}
+        tagged |= {"imdisplayname": f"Person {i}", "from": f"{CHAT}/v1/users/ME/contacts/8:orgid:p{i}"}
+        call_start = test_calls.started(CALL_IDS[i], now - timedelta(minutes=40 + i), conv=cid)
+        call_end = test_calls.ended(
+            CALL_IDS[i], now - timedelta(minutes=40 + i), 300, [(f"8:orgid:p{i}", f"Person {i}")], conv=cid
+        )
+        start_msg = raw("2", call_start, "Event/Call") | {
+            "id": f"{i}2",
+            "originalarrivaltime": utc(now - timedelta(minutes=40 + i)),
+        }
+        end_msg = raw("3", call_end, "Event/Call") | {
+            "id": f"{i}3",
+            "originalarrivaltime": utc(now - timedelta(minutes=35 + i)),
+        }
+        msgs = [tagged, start_msg, end_msg]
+        messages[cid] = msgs
+        convs.append(
+            {
+                "id": cid,
+                "threadProperties": {"topic": f"team {i}"},
+                "properties": {"consumptionhorizon": f"{mark};{mark};x"},
+                "lastMessage": end_msg,
+            }
+        )
+    return SlowTeams(conversations=convs, messages=messages, delay=delay, broken=convs[5]["id"])
+
+
+READS = {
+    "search": lambda: ops.op_search("disk", chats=30, limit=10),
+    "search-full": lambda: ops.op_search("full", chats=30, limit=100),
+    "mentions": lambda: ops.op_mentions(chats=30, limit=100),
+    "catchup": lambda: ops.op_catchup(per_chat=2),
+    "calls": lambda: ops.op_calls(chats=30, ended=True),
+}
+
+
+@pytest.mark.parametrize("name", READS)
+def test_reading_concurrently_answers_as_reading_one_at_a_time(monkeypatch, name):
+    fake = busy_chats()
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    monkeypatch.setattr(config, "WORKERS", 1)
+    one = READS[name]()
+    names = config.load_names()
+    config.names_path().unlink(missing_ok=True)
+    monkeypatch.setattr(config, "WORKERS", 8)
+    assert READS[name]() == one
+    assert config.load_names() == names
+    assert one["skipped"] == [
+        {"chatId": f"19:{5:032x}@thread.v2", "chat": "team 5", "error": "chatsvc GET … -> HTTP 403 not a member"}
+    ]
+
+
+def test_reading_concurrently_is_faster(monkeypatch):
+    fake = busy_chats(delay=0.05, n=16)
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    took = {}
+    for workers in (1, 8):
+        monkeypatch.setattr(config, "WORKERS", workers)
+        begun = time.perf_counter()
+        ops.op_search("disk", chats=30, limit=100)
+        took[workers] = time.perf_counter() - begun
+    assert took[8] < took[1] / 2
+
+
+def test_one_worker_reads_in_this_thread(monkeypatch):
+    monkeypatch.setattr(config, "WORKERS", 1)
+    threads = []
+    got = list(ops.each_chat([1, 2, 3], lambda i: threads.append(threading.current_thread()) or i * 2))
+    assert got == [(1, 2), (2, 4), (3, 6)]
+    assert set(threads) == {threading.current_thread()}
+
+
+def test_each_chat_keeps_the_order_skips_and_isolates_failures(monkeypatch):
+    monkeypatch.setattr(config, "WORKERS", 3)
+
+    def read(i: int) -> int:
+        threading.Event().wait(0.001 * (10 - i))
+        if i == 4:
+            raise CotillaError("no")
+        return i
+
+    got = list(ops.each_chat(range(10), read, skip=lambda i: i == 7))
+    assert [i for i, _ in got] == list(range(10))
+    assert [str(r) for i, r in got if isinstance(r, CotillaError)] == ["no", "not read"]
+    assert [r for _, r in got if not isinstance(r, CotillaError)] == [0, 1, 2, 3, 5, 6, 8, 9]
+
+
+@pytest.mark.parametrize(
+    ("value", "workers"), [(None, 8), ("", 8), ("1", 1), (" 16 ", 16), ("0", 1), ("-3", 1), ("many", 8)]
+)
+def test_workers_come_from_the_environment(value, workers):
+    assert config.workers_from(value) == workers
+
+
+# a throttled answer holds every reader of the session
+
+
+def test_a_429_under_concurrency_holds_the_pool_and_is_retried(teams, http, sleeps, monkeypatch):
+    monkeypatch.setattr(ops, "Teams", lambda: teams)
+    monkeypatch.setattr(config, "WORKERS", 4)
+    convs = [
+        {
+            "id": f"19:{i:032x}@thread.v2",
+            "threadProperties": {"topic": f"team {i}"},
+            "lastMessage": recent(raw("1", "x"), i),
+        }
+        for i in range(6)
+    ]
+    http.get(f"{CHAT}/v1/users/ME/conversations", json={"conversations": convs, "_metadata": {}})
+    throttled = {"n": 0}
+    lock = threading.Lock()
+
+    def answer(request):
+        with lock:
+            if f"19%3A{2:032x}%40" in request.url and throttled["n"] == 0:
+                throttled["n"] = 1
+                return 429, {"Retry-After": "7"}, "slow down"
+        i = int(request.url.split("%3A")[1][:32], 16)
+        return 200, {}, json.dumps({"messages": [recent(raw("1", f"<p>disk {i}</p>"), i)], "_metadata": {}})
+
+    http.add_callback(
+        "GET", re.compile(rf"{re.escape(CHAT)}/v1/users/ME/conversations/19.*/messages.*"), callback=answer
+    )
+    found = ops.op_search("disk", limit=100)
+    assert sorted(h["chat"] for h in found["hits"]) == [f"team {i}" for i in range(6)]
+    assert found["skipped"] == []
+    assert throttled["n"] == 1
+    assert 7.0 in sleeps  # the throttled reader waits what Retry-After asks
+
+
+def test_a_hold_makes_every_thread_of_the_session_wait(teams, http, sleeps):
+    http.get(f"{CHAT}/v1/users/ME/conversations", json={"conversations": [], "_metadata": {}})
+    teams.hold(5.0)
+    done = []
+    worker = threading.Thread(target=lambda: done.append(teams.conversations(10)))
+    worker.start()
+    worker.join()
+    assert done == [[]]
+    assert len(sleeps) == 1
+    assert 4.0 < sleeps[0] <= 5.0

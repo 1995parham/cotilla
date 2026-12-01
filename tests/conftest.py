@@ -1,6 +1,7 @@
 """Fixtures every test gets: no test may touch the real account, the real home folder or the network."""
 
 import json
+import threading
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -25,6 +26,7 @@ ENV = (
     "COTILLA_UPLOAD_DIR",
     "COTILLA_READONLY",
     "COTILLA_EXPERIMENTAL",
+    "COTILLA_WORKERS",
 )
 
 
@@ -56,6 +58,7 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "UPLOAD_DIR", None)
     monkeypatch.setattr(config, "READONLY", False)
     monkeypatch.setattr(config, "EXPERIMENTAL", False)
+    monkeypatch.setattr(config, "WORKERS", config.DEFAULT_WORKERS)
     return home
 
 
@@ -123,6 +126,7 @@ class RecordingTeams:
         self.region = "emea"
         self.calls: list[tuple] = []
         self.read_messages = 0  # how many messages pages() gave
+        self._count = threading.Lock()  # several threads read through one session
         self.fetched: list[tuple[str, str]] = []  # the messages message() was asked for
         self._conversations = conversations or []
         self._messages = messages or {}
@@ -140,7 +144,8 @@ class RecordingTeams:
 
     def pages(self, conv: str, since: str | None) -> Iterator[dict]:
         for m in reversed(self.messages(conv, len(self._messages.get(conv, [])), since)):
-            self.read_messages += 1
+            with self._count:
+                self.read_messages += 1
             yield m
 
     def message(self, conv: str, message: str) -> dict:

@@ -18,6 +18,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `COTILLA_READONLY=1`, which serves only the MCP tools that read, and `COTILLA_UPLOAD_DIR`, the only folder the MCP server sends images from.
 - `COTILLA_EXPERIMENTAL=1`, which turns on the routes nobody has checked against a live account yet: one message by its id, `edit`, `delete`, `read --until`, `read --unread` and the activity feed.
 - Retries for a throttled or failing chat service request, and a new skype token when the old one is refused.
+- `COTILLA_WORKERS`, how many chats `search`, the `mentions` scan, `catchup` and `calls` read at once (8 by default, 1 for one at a time). They are several times faster on many chats, and answer exactly as before; a throttled answer holds every reader until its Retry-After has passed.
 
 ### Changed
 

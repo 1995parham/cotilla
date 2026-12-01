@@ -9,6 +9,8 @@
     COTILLA_READONLY  1 serves only the MCP tools that read (default: all tools)
     COTILLA_UPLOAD_DIR  the folder the MCP server may send images from (default: none, so no images
                      over MCP); the command line takes images from anywhere
+    COTILLA_WORKERS  how many chats a command that reads many (search, mentions, catchup, calls)
+                     reads at once (default 8; 1 reads them one at a time)
     COTILLA_EXPERIMENTAL  1 turns on the chat-service routes nobody has checked against a live
                      account yet: getting, editing and deleting one message, the activity feed,
                      and reading up to a message or marking a chat unread (default: off)
@@ -43,6 +45,18 @@ GROUPS = Path(os.environ.get("COTILLA_GROUPS", CONFIG / "groups.json")).expandus
 TENANT = os.environ.get("COTILLA_TENANT", "organizations")
 READONLY = os.environ.get("COTILLA_READONLY", "").strip().lower() in {"1", "true", "yes"}
 EXPERIMENTAL = os.environ.get("COTILLA_EXPERIMENTAL", "").strip().lower() in {"1", "true", "yes"}
+DEFAULT_WORKERS = 8
+
+
+def workers_from(value: str | None) -> int:
+    """The number of chats read at once from COTILLA_WORKERS: at least 1, DEFAULT_WORKERS when unset or not a number."""
+    try:
+        return max(1, int((value or "").strip() or DEFAULT_WORKERS))
+    except ValueError:
+        return DEFAULT_WORKERS
+
+
+WORKERS = workers_from(os.environ.get("COTILLA_WORKERS"))
 UPLOAD_DIR = Path(os.environ["COTILLA_UPLOAD_DIR"]).expanduser() if os.environ.get("COTILLA_UPLOAD_DIR") else None
 
 

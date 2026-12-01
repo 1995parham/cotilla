@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import RecordingTeams
 
-from cotilla import ops
+from cotilla import config, ops
 from cotilla.errors import CotillaError
 from cotilla.text import SNIPPET, snippet, utc
 
@@ -128,7 +128,11 @@ def test_search_caps_the_hits_of_one_chat(monkeypatch):
     assert found["truncated"] is True
 
 
-def test_search_stops_reading_chats_older_than_the_oldest_hit_kept(monkeypatch):
+@pytest.mark.parametrize("workers", [1, 8])
+def test_search_stops_reading_chats_older_than_the_oldest_hit_kept(monkeypatch, workers):
+    """One at a time, the old chat is never read; read concurrently, it may be read ahead, but its
+    hits are dropped all the same, so the answer is the same."""
+    monkeypatch.setattr(config, "WORKERS", workers)
     fake = use(
         monkeypatch,
         [conversation("19:new@thread.v2", "new"), conversation("19:old@thread.v2", "old", last=48)],
@@ -138,7 +142,7 @@ def test_search_stops_reading_chats_older_than_the_oldest_hit_kept(monkeypatch):
         },
     )
     found = ops.op_search("disk", limit=5)
-    assert fake.read == ["19:new@thread.v2"]
+    assert sorted(fake.read) == (["19:new@thread.v2"] if workers == 1 else ["19:new@thread.v2", "19:old@thread.v2"])
     assert [h["id"] for h in found["hits"]] == ["n0", "n1", "n2", "n3", "n4"]
     assert found["total"] == 5
     assert found["truncated"] is True

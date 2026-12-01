@@ -2,6 +2,7 @@
 
 import json
 import random
+import threading
 import time
 from collections.abc import Iterator
 from email.utils import parsedate_to_datetime
@@ -59,6 +60,10 @@ class Teams:
 
     def __init__(self) -> None:
         self.s = requests.Session()
+        # Several threads may read through one session (see ops.each_chat). A throttled answer holds
+        # all of them until `_resume`, a time.time(), so the pool slows down instead of retrying at once.
+        self._gate = threading.Lock()
+        self._resume = 0.0
         self._use(skype())
 
     def _use(self, sk: dict) -> None:
@@ -104,10 +109,29 @@ class Teams:
             raise CotillaError(f"chatsvc {method} {url} -> HTTP {r.status_code} {r.text[:300]}")
         return r
 
+    def hold(self, seconds: float) -> None:
+        """Make every request of this session, in any thread, wait `seconds` from now before it is sent."""
+        with self._gate:
+            self._resume = max(self._resume, time.time() + seconds)
+
+    def _wait_turn(self) -> None:
+        """Wait until a throttled answer's hold (see `hold`) is over."""
+        with self._gate:
+            wait = self._resume - time.time()
+        if wait > 0:
+            time.sleep(wait)
+
     def _send(self, method: str, url: str, **kw: Any) -> requests.Response:
-        """One request, retried as THROTTLED, MAX_WAIT and IDEMPOTENT say."""
-        attempt = 0
+        """One request, retried as THROTTLED, MAX_WAIT and IDEMPOTENT say.
+
+        A throttled answer (429 or 503) holds the whole session for its wait, so the other threads
+        reading through it wait too; another failure waits in its own thread only.
+        """
+        attempt, held = 0, False
         while True:
+            if not held:
+                self._wait_turn()
+            held = False
             try:
                 r = self.s.request(method, url, timeout=60, **kw)
             except requests.Timeout:
@@ -120,6 +144,10 @@ class Teams:
                 if not (throttled or failed):
                     return r
                 wait = retry_after(r)
+                if throttled:  # hold the other threads for as long as this one waits
+                    wait = backoff(attempt) if wait is None else wait
+                    self.hold(wait)
+                    held = True
             time.sleep(backoff(attempt) if wait is None else wait)
             attempt += 1
 
