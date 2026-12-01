@@ -1,6 +1,8 @@
 """The MCP surface as a client sees it: a CotillaError reaches the model with its text."""
 
 import asyncio
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -131,3 +133,35 @@ def test_every_tool_passes_its_arguments_to_its_operation(monkeypatch, name):
 
 def test_the_tool_table_covers_every_tool():
     assert {t.name for t in asyncio.run(server.build_server().list_tools())} == set(TOOL_CALLS)
+
+
+def test_readonly_registers_no_write_tools(monkeypatch):
+    monkeypatch.setattr(config, "READONLY", True)
+    built = server.build_server()
+    tools = asyncio.run(built.list_tools())
+    assert {t.name for t in tools} == {
+        "whoami",
+        "chats",
+        "waiting",
+        "history",
+        "search",
+        "sections",
+        "channels",
+        "groups",
+    }
+    assert all(t.annotations and t.annotations.read_only_hint for t in tools)
+    assert "READ-ONLY" in (built.instructions or "")
+
+
+def test_every_tool_left_out_of_readonly_is_marked_as_a_write():
+    tools = asyncio.run(server.build_server().list_tools())
+    reads = {t.name for t in tools if t.annotations and t.annotations.read_only_hint}
+    assert reads == {"whoami", "chats", "waiting", "history", "search", "sections", "channels", "groups"}
+
+
+@pytest.mark.parametrize(("value", "on"), [("1", True), ("true", True), ("0", False), ("", False)])
+def test_the_readonly_variable(monkeypatch, value, on):
+    monkeypatch.setenv("COTILLA_READONLY", value)
+    code = "from cotilla import config; print(config.READONLY)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.strip() == str(on)
