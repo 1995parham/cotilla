@@ -88,9 +88,19 @@ def _row(m: re.Match) -> str:
     return " | ".join(cells) + "\n"
 
 
+URI_BLOCK = re.compile(r"(?is)<URIObject\b[^>]*?(?:/>|>.*?</URIObject>)")
+
+
+def _uri(m: re.Match) -> str:
+    """A URIObject inside HTML as its label; a card with text as nothing, since `card_texts` reads it."""
+    block = m.group(0)
+    return "" if card_texts(block) else media_text(uri_kind(block) or "media", block, [], [])
+
+
 def _untag(content: str) -> str:
-    """Message HTML as text, its entities still escaped: emoji, images and quotes kept as text, and a
-    table row as one line of cells."""
+    """Message HTML as text, its entities still escaped: emoji, images and quotes kept as text, a
+    table row as one line of cells, and a URIObject in it as a label."""
+    content = URI_BLOCK.sub(_uri, content)
     content = BLOCK.sub(r"\1", content)
     content = ROW.sub(_row, content)
     content = REPLY.sub(_reply, content)
@@ -270,8 +280,10 @@ def event_text(mtype: str | None) -> str | None:
 
 def preview_of(m: dict) -> str:
     """The text of a conversation's last message, as `simplify_msg` reads it: a control event as
-    `event_text`, a call as `call_text`, a card, an image or a file as a short label, never as XML."""
-    return simplify_msg(m, None)["text"] or ""
+    `event_text`, a call as `call_text`, an image or a file as a short label, never as XML, and a
+    card (a Workflows alert) as the start of its text, on one line."""
+    row = simplify_msg(m, None)
+    return snippet(row["text"], "") if row["kind"] == "card" else row["text"] or ""
 
 
 def kind_and_text(

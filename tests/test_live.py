@@ -518,3 +518,45 @@ def test_waiting_shows_a_bot_card_as_a_label(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "<URIObject" not in out
     assert "    Remind: [card]" in out
+
+
+# chats: a Workflows alert card previews as its text, shortened
+
+WORKFLOWS = "28:00000000-0000-4000-8000-000000000015"
+ALERT_CARD = workflows_card("Firing: KubePodCrashLooping", ALERT_HTML)
+SWIFT = ALERT_CARD[ALERT_CARD.index("<Swift") : ALERT_CARD.index("</URIObject>")]  # the card without its URIObject
+LONG_ALERT = ALERT_HTML.replace("</ul>", "".join(f"<li>🔥 Pod job-{i} has restarted {i} times</li>" for i in range(20)))
+
+
+@pytest.mark.parametrize(
+    ("mtype", "content"),
+    [
+        ("RichText/Media_Card", ALERT_CARD),
+        (
+            "RichText/Html",
+            '<attachment id="a1"></attachment>' + ALERT_CARD,
+        ),
+        (
+            "RichText/Html",
+            "<p>&nbsp;</p><div>" + SWIFT + "</div>",
+        ),
+    ],
+    ids=["media-card", "html-attachment", "html-swift"],
+)
+def test_chats_previews_a_workflows_card_as_its_text(monkeypatch, capsys, mtype, content):
+    last = raw("1", content, mtype, sender=WORKFLOWS) | {"imdisplayname": "Workflows"}
+    use(monkeypatch, conversations=[{"id": GROUP, "threadProperties": {"topic": "alerts-prod"}, "lastMessage": last}])
+    (row,) = ops.op_chats()
+    assert row["lastText"] == " ".join(["Firing: KubePodCrashLooping", *ALERT_TEXT.splitlines()])
+    assert row["lastText"] in " ".join(text.simplify_msg(last, ME)["text"].split())
+    cli.main(["chats"])
+    assert "    Workflows: Firing: KubePodCrashLooping 🔗 View in Alertmanager" in capsys.readouterr().out
+
+
+def test_a_long_card_preview_is_shortened():
+    last = raw("1", workflows_card("Firing", LONG_ALERT), "RichText/Media_Card", sender=WORKFLOWS)
+    shown = text.summarise({"id": GROUP, "lastMessage": last}, ME)["lastText"]
+    assert len(shown) == text.SNIPPET + 1
+    assert shown.startswith("Firing 🔗 View in Alertmanager • 🔥 Pod api-7f9c")
+    assert shown.endswith("…")
+    assert "\n" not in shown
