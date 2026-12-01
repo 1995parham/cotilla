@@ -270,10 +270,17 @@ def op_react(
     return {"dryRun": False, **out}
 
 
-def op_open_chat(user: str) -> str:
-    """The one-on-one chat with a person (object id or MRI), created when missing; sends nothing."""
-    t = Teams()
-    return t.create_chat(mri_of(user))
+def op_open_chat(user: str, yes: bool = False, confirm: str | None = None) -> dict:
+    """The one-on-one chat with a person (object id or MRI), created when missing; sends nothing.
+
+    Creating it is visible to that person, so it is a dry run unless yes; see op_send.
+    """
+    mri = mri_of(user)
+    token = confirm_token("open_chat", mri)
+    if not yes:
+        return {"dryRun": True, "user": mri, "confirm": token}
+    check_confirm(confirm, token)
+    return {"dryRun": False, "user": mri, "id": Teams().create_chat(mri)}
 
 
 def op_picture(chat: str, file: str, yes: bool = False, confirm: str | None = None) -> dict:
@@ -419,22 +426,35 @@ def op_notify(chats: list[str], level: str) -> list[str]:
     return log
 
 
-def op_show_channel(chats: list[str]) -> list[str]:
-    """Join a standard channel that the team list hides, the way the client's 'Show' does."""
+def op_show_channel(chats: list[str], yes: bool = False, confirm: str | None = None) -> dict:
+    """Join a standard channel that the team list hides, the way the client's 'Show' does.
+
+    Joining changes the channel's member list, which its other members see: a dry run unless yes;
+    see op_send. Each chat must be a channel of one of the user's teams.
+    """
     t = Teams()
-    log = []
+    index = t.channels()
+    shown = []
     for ref in chats:
-        cid = resolve(t, ref)
+        cid = resolve(t, ref, write=True)
+        ch = index.get(cid)
+        if not ch:
+            raise CotillaError(f"{cid} is not a channel of any of your teams")
+        shown.append({"id": cid, "team": ch["teamName"], "channel": ch["channel"]})
+    token = confirm_token("show_channel", *(x["id"] for x in shown))
+    if not yes:
+        return {"dryRun": True, "channels": shown, "confirm": token}
+    check_confirm(confirm, token)
+    for x in shown:
         t.call(
             "PUT",
-            f"/v1/threads/{quote(cid, safe='')}/members/{t.sk['me']}",
+            f"/v1/threads/{quote(x['id'], safe='')}/members/{t.sk['me']}",
             json={"role": "User", "interest": "Interested"},
         )
         t.set_property(
-            cid, "favorite", "true", {"requirePermanentJoinedState": "true"}, {"x-ms-favorite-mode": "manual"}
+            x["id"], "favorite", "true", {"requirePermanentJoinedState": "true"}, {"x-ms-favorite-mode": "manual"}
         )
-        log.append(f"shown {cid}")
-    return log
+    return {"dryRun": False, "channels": shown}
 
 
 def op_channels(team: str | None = None) -> list[dict]:

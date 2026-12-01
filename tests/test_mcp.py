@@ -91,20 +91,22 @@ TOOL_CALLS = {
     "channels": ({"team": "Acme"}, ("Acme",)),
     "send": ({"chat": "alerts-prod", "text": "hi"}, ("alerts-prod", "hi", False, None, None)),
     "react": ({"chat": "alerts-prod", "message": "1"}, ("alerts-prod", "1", "like", False, False)),
-    "open_chat": ({"user": "8:orgid:x"}, ("8:orgid:x",)),
+    "open_chat": ({"user": "8:orgid:x"}, ("8:orgid:x", False)),
     "picture": ({"chat": "alerts-prod", "file": "a.png", "yes": True}, ("alerts-prod", "a.png", True)),
     "groups": ({}, ()),
     "broadcast": ({"group": "on-call", "text": "hi"}, ("on-call", "hi", False, None)),
     "read": ({"chats": ["x"]}, (["x"],)),
     "section": ({"name": "On call", "chats": ["x"]}, ("On call", ["x"], None)),
     "notify": ({"chats": ["x"], "level": "off"}, (["x"], "off")),
-    "show_channel": ({"chats": ["x"]}, (["x"],)),
+    "show_channel": ({"chats": ["x"], "yes": True}, (["x"], True)),
 }
 # what each operation returns, in the shape its tool declares
 RETURNS = {
-    "open_chat": "19:x",
     "search": {"hits": [], "skipped": []},
-    **{key: {} for key in ("whoami", "history", "send", "react", "picture", "broadcast", "groups")},
+    **{
+        key: {}
+        for key in ("whoami", "history", "send", "react", "open_chat", "picture", "broadcast", "groups", "show_channel")
+    },
 }
 
 

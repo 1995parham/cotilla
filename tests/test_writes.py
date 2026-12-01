@@ -179,3 +179,36 @@ def test_confirm_binds_the_picture(chats, image, tmp_path):
 @pytest.mark.usefixtures("chats")
 def test_tokens_differ_between_operations(image):
     assert ops.op_send("alerts-prod", "hi")["confirm"] != ops.op_picture("alerts-prod", image)["confirm"]
+
+
+def test_open_chat_is_a_dry_run_until_yes(recording):
+    oid = "00000000-0000-4000-8000-000000000002"
+    r = ops.op_open_chat(oid)
+    assert (r["dryRun"], r["user"]) == (True, f"8:orgid:{oid}")
+    assert recording.calls == []
+    done = ops.op_open_chat(oid, yes=True, confirm=r["confirm"])
+    assert done["id"] == f"19:me_{oid}@unq.gbl.spaces"
+    assert recording.calls == [("create_chat", f"8:orgid:{oid}")]
+
+
+HIDDEN = "19:hidden@thread.tacv2"
+
+
+@pytest.fixture
+def hidden(recording):
+    recording._channels = {HIDDEN: {"team": "t", "teamName": "Acme", "channel": "Hidden", "tenant": "x"}}
+    return recording
+
+
+def test_show_channel_is_a_dry_run_until_yes(hidden):
+    r = ops.op_show_channel([HIDDEN])
+    assert r["channels"] == [{"id": HIDDEN, "team": "Acme", "channel": "Hidden"}]
+    assert hidden.calls == []
+    ops.op_show_channel([HIDDEN], yes=True, confirm=r["confirm"])
+    assert [c[:2] for c in hidden.calls] == [("call", "PUT"), ("set_property", HIDDEN)]
+
+
+def test_show_channel_refuses_what_is_not_a_channel(hidden):
+    with pytest.raises(CotillaError, match="is not a channel of any of your teams"):
+        ops.op_show_channel(["19:prod@thread.v2"], yes=True)
+    assert hidden.calls == []

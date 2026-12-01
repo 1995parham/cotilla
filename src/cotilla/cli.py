@@ -171,7 +171,8 @@ def _react(args: argparse.Namespace) -> None:
 
 
 def _open_chat(args: argparse.Namespace) -> None:
-    print(op_open_chat(args.user))
+    r = op_open_chat(args.user, args.yes)
+    print(f"DRY RUN — would open the one-on-one with {r['user']}\n\nre-run with --yes" if r["dryRun"] else r["id"])
 
 
 def _picture(args: argparse.Namespace) -> None:
@@ -193,7 +194,12 @@ def _notify(args: argparse.Namespace) -> None:
 
 
 def _show_channel(args: argparse.Namespace) -> None:
-    print_lines(op_show_channel(args.chat))
+    r = op_show_channel(args.chat, args.yes)
+    lines = [f"{x['team']} / {x['channel']}  {x['id']}" for x in r["channels"]]
+    if r["dryRun"]:
+        print_lines(["DRY RUN — would join and show:", *(f"  {x}" for x in lines), "", "re-run with --yes"])
+    else:
+        print_lines([f"shown {x}" for x in lines])
 
 
 def _alias(args: argparse.Namespace) -> None:
@@ -281,8 +287,11 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--emoji", default="like", help="like, heart, laugh, surprised, sad, angry, or the emoji")
     s.add_argument("--remove", action="store_true", help="take the reaction back")
     s.add_argument("--yes", action="store_true")
-    s = sub.add_parser("open-chat", help="the one-on-one chat with a person, created when missing")
+    s = sub.add_parser(
+        "open-chat", help="the one-on-one chat with a person, created when missing (dry run without --yes)"
+    )
     s.add_argument("--user", required=True, help="Entra object id or 8:orgid: MRI")
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("picture", help="set a group chat's picture (dry run without --yes)")
     s.add_argument("--chat", required=True)
     s.add_argument("--file", required=True, help="PNG or JPEG")
@@ -305,8 +314,9 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s = sub.add_parser("notify", help="channel notifications (all, mentions, off); for a chat, off mutes")
     s.add_argument("--chat", action="append", required=True)
     s.add_argument("--level", choices=list(NOTIFY), required=True)
-    s = sub.add_parser("show-channel", help="join and show a channel the team list hides")
+    s = sub.add_parser("show-channel", help="join and show a channel the team list hides (dry run without --yes)")
     s.add_argument("--chat", action="append", required=True)
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("alias", help="name a conversation once")
     s.add_argument("--set", nargs=2, metavar=("NAME", "CONV_ID"))
     s.add_argument("--unset", metavar="NAME")

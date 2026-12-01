@@ -197,7 +197,30 @@ def test_picture(monkeypatch, capsys, dry, shown):
 
 def test_open_chat(monkeypatch, capsys):
     chat = "19:me_00000000-0000-4000-8000-000000000001@unq.gbl.spaces"
-    assert out(monkeypatch, capsys, ["open-chat", "--user", "x"], open_chat=chat) == chat + "\n"
+    done = {"dryRun": False, "user": "8:orgid:x", "id": chat}
+    assert out(monkeypatch, capsys, ["open-chat", "--user", "x", "--yes"], open_chat=done) == chat + "\n"
+
+
+def test_open_chat_dry_run(monkeypatch, capsys):
+    dry = {"dryRun": True, "user": "8:orgid:x", "confirm": "abc"}
+    assert out(monkeypatch, capsys, ["open-chat", "--user", "x"], open_chat=dry) == (
+        "DRY RUN — would open the one-on-one with 8:orgid:x\n\nre-run with --yes\n"
+    )
+
+
+CHANNEL = {"id": "19:b@thread.tacv2", "team": "Acme", "channel": "Hidden"}
+
+
+@pytest.mark.parametrize(
+    ("dry", "shown"),
+    [
+        (True, "DRY RUN — would join and show:\n  Acme / Hidden  19:b@thread.tacv2\n\nre-run with --yes\n"),
+        (False, "shown Acme / Hidden  19:b@thread.tacv2\n"),
+    ],
+)
+def test_show_channel(monkeypatch, capsys, dry, shown):
+    r = {"dryRun": dry, "channels": [CHANNEL]}
+    assert out(monkeypatch, capsys, ["show-channel", "--chat", "x"], show_channel=r) == shown
 
 
 def test_read(monkeypatch, capsys):
@@ -209,7 +232,6 @@ def test_read(monkeypatch, capsys):
     [
         (["section", "--name", "On call", "--chat", "x"], "section"),
         (["notify", "--chat", "x", "--level", "off"], "notify"),
-        (["show-channel", "--chat", "x"], "show_channel"),
     ],
 )
 def test_line_commands(monkeypatch, capsys, argv, op):
