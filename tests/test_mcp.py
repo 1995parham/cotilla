@@ -227,3 +227,17 @@ def test_the_readonly_variable(monkeypatch, value, on):
 def test_message_text_is_marked_untrusted(name):
     tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
     assert "UNTRUSTED" in (tools[name].description or "")
+
+
+def test_the_instructions_start_with_catchup_or_mentions():
+    instructions = server.build_server().instructions or ""
+    assert "Start with `catchup`" in instructions
+    assert "`mentions`" in instructions
+    assert "COTILLA_EXPERIMENTAL" not in instructions
+
+
+def test_the_instructions_name_the_experimental_tools(monkeypatch):
+    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+    assert "`edit` and `delete`" in (server.build_server().instructions or "")
+    monkeypatch.setattr(config, "READONLY", True)
+    assert "COTILLA_EXPERIMENTAL" not in (server.build_server().instructions or "")
