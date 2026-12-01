@@ -12,7 +12,7 @@ A *cotilla* (Spanish) is the neighbour who knows everyone's business. This one k
 Microsoft Graph refuses the token of the Teams desktop client, and many tenants let only that client through device-code login. So cotilla speaks what the Teams client itself speaks: the chat service for conversations, the chat aggregator (CSA) for sections and the teams list, and the notification settings service (NSS) for channels, and the media store (AMS) for inline images and group pictures.
 
 > [!warning]
-> These are the endpoints of the Teams web client, not a published API, and they can change without notice. Use cotilla on your own account only, and read your organisation's rules first.
+> cotilla is not made, endorsed or supported by Microsoft. It uses the private endpoints of the Teams client and signs in as that client, which can change without notice and may be against your organisation's rules. Use it on your own account only, and read the [Disclaimer](#disclaimer) first.
 
 ## Install
 
@@ -215,6 +215,21 @@ The short-lived skype token is kept in `~/.local/state/cotilla/`, in a file of i
 
 The token cache, the skype token and the aliases are written owner-only (0600, in a 0700 folder when cotilla creates it) and replaced atomically, so a crash or a parallel call never leaves a half-written file, and the threads of one MCP server take turns to refresh them. `cotilla login` keeps the current login until the new one has succeeded, so a code that expires or a sign-in that fails leaves you logged in as before. A skype token cache that cannot be read is fetched again, and a token cache that cannot be read asks for `cotilla login`. `.gitignore` blocks `token.json`, `token-*.json`, `*.token.json`, `aliases.json`, `groups.json`, `skype.json` and `skype-*.json`, so none of them can be committed by accident. Keep the token cache in a private store.
 
+## Disclaimer
+
+cotilla is an independent project. It is not affiliated with, endorsed by or supported by Microsoft. Microsoft and Microsoft Teams are trademarks of the Microsoft group of companies, and cotilla uses the names only to say what it works with.
+
+cotilla does not use a published API. It calls the private endpoints of the Teams client (the chat service, the chat aggregator, the notification settings service and the media store), which Microsoft can change or close at any time without notice, and then a command stops working until cotilla catches up. The routes under [Experimental routes](#experimental-routes) have not even been checked against a live account.
+
+cotilla presents itself as the Teams client, plainly and on purpose:
+
+- It signs in with the public client id of the Microsoft Teams desktop app (`1fec8e78-bce4-4aaf-ab1b-5451cc387264`), because Microsoft Graph refuses that client's token and many tenants let only that client through. Your organisation's administrators see these sign-ins as Microsoft Teams in their sign-in logs, and a Conditional Access policy can block them.
+- It sends the User-Agent of the Teams desktop app to the media store, which refuses requests without a Teams platform id in that header.
+
+Using cotilla may breach your employer's acceptable-use or security policies, or Microsoft's terms of use. Use it only on your own account, with your organisation's consent where its rules ask for it, and never to read or act on an account that is not yours. You alone are responsible for what you send with it and for how you use it.
+
+cotilla comes with no warranty of any kind, as the [MIT License](LICENSE) says. A bug, a change on Microsoft's side or an agent's mistake can send a message you did not mean, mark a chat read or lose your login.
+
 ## Development
 
 ```bash
@@ -232,3 +247,7 @@ The code is the package `src/cotilla/`: `errors` (`CotillaError` and the guard t
 `ruff` lints with a wide rule set (pyflakes, bugbear, bandit, pylint, pytest style and more; `pyproject.toml` lists them) and formats, `ty` type-checks with warnings as errors, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, message kinds, the time windows, the "waiting" filter, markdown escaping, section moves and ordering), the HTTP layer against faked chatsvc, AMS, CSA and NSS responses, the login with MSAL and authsvc faked, broadcast with a fake session, and the wiring of the CLI and the MCP tools, with no Teams account. Every test runs in a temporary home folder, and any HTTP request a test did not register fails, so no test can reach the network or the real token cache. `tests/conftest.py` has the `teams` fixture (a real session on a cached token) and `RecordingTeams` (a fake session that records every write), and it records the waits of the AMS polling and the retries in `sleeps` instead of sleeping. `--cov` measures branch coverage and fails below the floor set in `pyproject.toml`. The pre-commit hooks run ruff, keep `uv.lock` in step with `pyproject.toml`, refuse large files and private keys, and scan for secrets with gitleaks. cotilla needs Python 3.12 or later.
 
 CI runs on every push and pull request. The `lint` job runs ruff and ty. The `test` job runs the suite with coverage on Ubuntu and macOS with Python 3.12, 3.13 and 3.14, builds the sdist and the wheel, runs the built wheel, and keeps `coverage.xml` as an artifact. The `gitleaks` job scans the commits of each push or pull request with `.gitleaks.toml` (`gitleaks git` scans the whole history the same way): it keeps gitleaks' own rules and adds one that fails on any UUID except the invented examples (`00000000-0000-4000-8000-0000000000NN`) and Microsoft's public Teams client id, because a real user, tenant or chat id is a UUID. The `zizmor` workflow audits the workflows themselves. Every action is pinned by its commit, no checkout keeps the token, and every job has a timeout; `tests/test_workflows.py` keeps it so. Each week, the `upgrade` workflow tests against the newest dependencies that `pyproject.toml` allows, and Dependabot proposes updates to the actions, `uv.lock` and the pre-commit hooks once a release is 7 days old.
+
+## Contributing and license
+
+Bug reports and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how, everyone follows the [code of conduct](CODE_OF_CONDUCT.md), and a security problem goes through [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md). cotilla is released under the [MIT License](LICENSE).

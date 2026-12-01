@@ -14,14 +14,16 @@ client itself speaks:
     -> AMS (asyncgw) for inline images and group pictures
 
 These are the endpoints of the Teams web client, not a published API: they can
-change without notice. Use cotilla on your own account only.
+change without notice, and cotilla signs in as the Teams client. Use cotilla on
+your own account only; the README's "Disclaimer" section says what that means.
 
 Configuration is environment only, and nothing personal lives in the code: `cotilla.config`
 lists the variables.
 
 Keep COTILLA_TOKEN out of any public repository: it is a refresh token for the
-whole account. Sends, reactions and group pictures are dry runs unless --yes
-(CLI) or yes=true (MCP) is given.
+whole account. Every write is a dry run unless --yes (CLI) or yes=true (MCP) is
+given, and over MCP it also needs the user's approval: by elicitation, or by the
+dry run's confirm token. The README's "Safety model" section has the details.
 """
 
 from importlib.metadata import version
