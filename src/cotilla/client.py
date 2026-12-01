@@ -15,7 +15,7 @@ import requests
 from cotilla import config
 from cotilla.auth import CSA_SCOPE, UIS_SCOPE, skype, token
 from cotilla.errors import CotillaError, network
-from cotilla.text import before, instant
+from cotilla.text import AMS_HOSTS, before, instant
 
 # How a request is retried, to the chat service and to CSA, NSS and AMS alike: a throttled (429) or
 # unavailable (503) answer up to THROTTLED times, waiting what Retry-After asks for, at most MAX_WAIT
@@ -30,6 +30,7 @@ CSA_Q = {"supportsAdditionalSystemGeneratedFolders": "true", "supportsSliceItems
 # AMS, the store behind inline images and group pictures. It parses a platform id out of the
 # User-Agent: a Teams desktop one with the trailing "/49" works; python-requests' default gets 400.
 AMS = "https://as-prod.asyncgw.teams.microsoft.com/v1/objects"
+MAX_DOWNLOAD = 20 * 2**20  # bytes: the largest image `ams_get` returns
 AMS_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0 Teams/25060.205.3499.6849/49"
@@ -306,6 +307,23 @@ class Teams:
                 return f"{AMS}/{oid}/views/{view}"
             time.sleep(1)
         raise CotillaError(f"ams {oid}: view {view} not ready after 30 s")
+
+    def ams_get(self, url: str) -> tuple[bytes, str]:
+        """(the bytes, the content type) of one AMS view, such as an inline image; at most MAX_DOWNLOAD bytes.
+
+        `url` must be a view on a media store host (see `text.ams_view`), as the skype token goes with it.
+        """
+        host = urlsplit(url).hostname or ""
+        if not url.startswith("https://") or not host.endswith(AMS_HOSTS):
+            raise CotillaError(f"refused to send the skype token to {host}")
+        h = {"Authorization": f"skype_token {self.sk['token']}", "User-Agent": AMS_UA}
+        with network("GET", url):
+            r = self._send("GET", url, self.plain, headers=h)
+        if r.status_code >= 300:
+            raise CotillaError(f"ams GET {urlsplit(url).path} -> HTTP {r.status_code} {r.text[:300]}")
+        if len(r.content) > MAX_DOWNLOAD:
+            raise CotillaError(f"ams {urlsplit(url).path}: over {MAX_DOWNLOAD // 2**20} MB")
+        return r.content, (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
 
     # CSA: sidebar sections and the teams list
 

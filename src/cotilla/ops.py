@@ -19,6 +19,7 @@ from cotilla.client import Teams
 from cotilla.config import load_aliases, load_groups, load_names, remember_names
 from cotilla.errors import CotillaError
 from cotilla.text import (
+    ams_view,
     before,
     body_html,
     call_info,
@@ -27,6 +28,7 @@ from cotilla.text import (
     chronological,
     clean,
     image_info,
+    image_type,
     img_tag,
     instant,
     is_link,
@@ -888,6 +890,62 @@ def op_get(chat: str, message: str | None = None, context: int = 0) -> dict:
     around = chronological([*newer, found, *older])
     at = around.index(found)
     return {"id": cid, "message": found, "before": around[:at][-context:], "after": around[at + 1 :][:context]}
+
+
+FULL_VIEW, SMALL_VIEW = "imgpsh_fullsize_anim", "imgo"  # an inline image as sent, and a small JPEG of it
+
+
+def fetch_image(t: Teams, url: str, views: list[str], max_bytes: int | None) -> tuple[bytes, str, str]:
+    """(bytes, content type, view) of the first of `views` of an inline image that can be read and is
+    at most `max_bytes`; the last view is taken whatever its size, and its error is the one raised."""
+    *first, (last, at_last) = [(view, ams_view(url, view)) for view in views]  # off the media store: refused
+    for view, at in first:
+        try:
+            data, declared = t.ams_get(at)
+        except CotillaError:
+            continue
+        if max_bytes is None or len(data) <= max_bytes:
+            return data, image_type(data, declared), view
+    data, declared = t.ams_get(at_last)
+    return data, image_type(data, declared), last
+
+
+def op_image(
+    chat: str, message: str | None = None, index: int | None = None, small: bool = False, max_bytes: int | None = None
+) -> dict:
+    """The inline images of one message, downloaded from the Teams media store (AMS).
+
+    `chat` and `message` name the message as `op_get` takes them, a Teams message link included.
+    {"id", "message", "from", "created", "link", "count", "images"}: `count` is how many images the
+    message has, and `images` holds each one asked for (all, or the `index`th, from 1) as {index,
+    type, bytes, view, data}. Each image is its full size, or the small JPEG preview with `small`,
+    or when the full size cannot be read or is over `max_bytes`. A file attached to a message lives
+    in SharePoint, which cotilla does not read.
+    """
+    parent = None
+    if is_link(chat):
+        _, linked, parent = parse_link(chat)
+        message = message or linked
+    if not message:
+        raise CotillaError("give a message id, or a message link as the chat")
+    t = Teams()
+    cid = resolve(t, chat)
+    m = find_message(t, thread_id(cid, parent) if parent else cid, message)
+    urls = m["images"]
+    if not urls:
+        files = ", ".join(filter(None, m["files"]))
+        attached = f"; its files ({files}) are in SharePoint, which cotilla does not read" if files else ""
+        raise CotillaError(f"message {message} has no inline image{attached}")
+    if index is not None and not 1 <= index <= len(urls):
+        raise CotillaError(f"index must be between 1 and {len(urls)}: the message has {len(urls)} image(s)")
+    picked = [index] if index is not None else range(1, len(urls) + 1)
+    views = [SMALL_VIEW] if small else [FULL_VIEW, SMALL_VIEW]
+    images = []
+    for i in picked:
+        data, ctype, view = fetch_image(t, urls[i - 1], views, max_bytes)
+        images.append({"index": i, "type": ctype, "bytes": len(data), "view": view, "data": data})
+    keys = ("from", "created", "link")
+    return {"id": cid, "message": message, **{k: m[k] for k in keys}, "count": len(urls), "images": images}
 
 
 def op_react(

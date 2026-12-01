@@ -252,6 +252,26 @@ def ams_images(content: str | None) -> list[str]:
     return [html.unescape(attr(t, "src")) for t in tags if "/AMSImage" in attr(t, "itemtype") and attr(t, "src")]
 
 
+# The hosts of the Teams media store: a message's inline images are on as-api.asm.skype.com (or a
+# regional *.asm.skype.com), and the images cotilla uploads on *.asyncgw.teams.microsoft.com.
+AMS_HOSTS = (".asm.skype.com", ".asyncgw.teams.microsoft.com")
+AMS_PATH = re.compile(r"/v1/objects/([A-Za-z0-9-]+)(?:/views/[A-Za-z0-9_]+)?/?")
+
+
+def ams_view(url: str, view: str) -> str:
+    """The URL of one view (imgo, imgpsh_fullsize_anim, ...) of the AMS object an image URL names.
+
+    Only an https URL on a media store host, whose path names an object, is taken: the skype token
+    goes with the request, and a message, which anyone in the chat can write, says where it points.
+    """
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    m = AMS_PATH.fullmatch(parts.path)
+    if parts.scheme != "https" or not host.endswith(AMS_HOSTS) or parts.port or not m:
+        raise CotillaError(f"not a Teams media store image: {url!r}")
+    return f"https://{host}/v1/objects/{m.group(1)}/views/{view}"
+
+
 def xml_field(content: str, name: str) -> str | None:
     """The text of the first <name> element of `content`, unescaped and stripped; None when empty or missing."""
     m = re.search(rf"(?is)<{name}\b[^>]*>(.*?)</{name}>", content)
@@ -569,6 +589,23 @@ def image_info(data: bytes) -> tuple[str, int, int]:
                 return "image/jpeg", int.from_bytes(data[i + 7 : i + 9]), int.from_bytes(data[i + 5 : i + 7])
             i += 2 + size
     raise CotillaError("only PNG and JPEG images are supported")
+
+
+IMAGE_MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"))
+IMAGE_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+
+
+def image_type(data: bytes, declared: str = "") -> str:
+    """The content type of a downloaded image: `declared` when it is one of IMAGE_EXT, else what the
+    first bytes say; a CotillaError for anything that is not a PNG, JPEG, GIF or WebP image."""
+    if declared in IMAGE_EXT:
+        return declared
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    found = next((t for magic, t in IMAGE_MAGIC if data.startswith(magic)), None)
+    if found is None:
+        raise CotillaError(f"the media store gave {declared or 'no type'}, not a PNG, JPEG, GIF or WebP image")
+    return found
 
 
 def img_tag(url: str, width: int, height: int, alt: str = "") -> str:

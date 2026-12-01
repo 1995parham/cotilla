@@ -111,6 +111,7 @@ TOOL_CALLS = {
         ("alerts-prod", "2026-10-01", 5, None, False, False, None),
     ),
     "get": ({"chat": "alerts-prod", "message": "5", "context": 2}, ("alerts-prod", "5", 2)),
+    "image": ({"chat": "alerts-prod", "message": "5", "index": 2}, ("alerts-prod", "5", 2, False, 4 * 2**20)),
     "catchup": ({"section": "On call", "per_chat": 3}, ("On call", 3, True)),
     "replies": ({"chat": "General", "post": "5", "compact": True}, ("General", "5", 50, True, None)),
     "mentions": ({"days": 3, "limit": 5}, (3, 50, 5, ("mention",))),
@@ -135,6 +136,7 @@ RETURNS = {
     "read": {"read": [], "upTo": {}, "skipped": []},
     "catchup": {"chats": [], "skipped": []},
     "calls": {"ongoing": [], "ended": [], "skipped": []},
+    "image": {"id": "19:x", "message": "5", "count": 0, "images": []},
     "mentions": {"mentions": [], "source": "scan", "truncated": False, "skipped": []},
     **{
         key: {}
@@ -194,6 +196,7 @@ def test_readonly_registers_no_write_tools(monkeypatch):
         "sections",
         "channels",
         "groups",
+        "image",
     }
     assert all(t.annotations and t.annotations.read_only_hint for t in tools)
     assert "READ-ONLY" in (built.instructions or "")
@@ -216,6 +219,7 @@ def test_every_tool_left_out_of_readonly_is_marked_as_a_write():
         "sections",
         "channels",
         "groups",
+        "image",
     }
 
 
@@ -227,7 +231,7 @@ def test_the_readonly_variable(monkeypatch, value, on):
     assert out.strip() == str(on)
 
 
-@pytest.mark.parametrize("name", ["history", "replies", "get", "mentions", "catchup", "search"])
+@pytest.mark.parametrize("name", ["history", "replies", "get", "image", "mentions", "catchup", "search"])
 def test_message_text_is_marked_untrusted(name):
     tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
     assert "UNTRUSTED" in (tools[name].description or "")

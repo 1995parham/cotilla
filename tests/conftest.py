@@ -133,6 +133,8 @@ class RecordingTeams:
         self._messages = messages or {}
         self._folders = folders or {"folderHierarchyVersion": 1, "conversationFolders": []}
         self._channels = channels or {}
+        self.images: dict[str, tuple[bytes, str]] = {}  # what ams_get returns for each URL; others fail
+        self.downloaded: list[str] = []  # the URLs ams_get was asked for
 
     # reads
 
@@ -158,6 +160,12 @@ class RecordingTeams:
 
     def folders(self) -> dict:
         return self._folders
+
+    def ams_get(self, url: str) -> tuple[bytes, str]:
+        self.downloaded.append(url)
+        if url not in self.images:
+            raise CotillaError(f"ams GET {url} -> HTTP 404")
+        return self.images[url]
 
     def channels(self) -> dict[str, dict]:
         return self._channels

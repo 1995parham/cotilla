@@ -31,6 +31,7 @@ from cotilla.ops import (
     op_get,
     op_groups,
     op_history,
+    op_image,
     op_mentions,
     op_notify,
     op_open_chat,
@@ -48,6 +49,7 @@ from cotilla.ops import (
 )
 from cotilla.server import build_server
 from cotilla.text import (
+    IMAGE_EXT,
     when,
 )
 
@@ -147,6 +149,17 @@ def _replies(args: argparse.Namespace) -> None:
 def _get(args: argparse.Namespace) -> None:
     r = op_get(args.chat, args.message, args.context)
     emit(r, args.json, lambda o: print_messages({"messages": [*o["before"], o["message"], *o["after"]]}))
+
+
+def _image(args: argparse.Namespace) -> None:
+    r = op_image(args.chat, args.message, args.index, args.small)
+    out = Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    for x in r["images"]:
+        path = out / f"{r['message']}-{x['index']}.{IMAGE_EXT[x['type']]}"
+        path.write_bytes(x.pop("data"))
+        x["path"] = str(path)
+    emit(r, args.json, lambda o: print_lines([f"{x['path']}  {x['type']}, {x['bytes']} bytes" for x in o["images"]]))
 
 
 def print_search(found: dict) -> None:
@@ -319,6 +332,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "catchup": _catchup,
     "history": _history,
     "get": _get,
+    "image": _image,
     "replies": _replies,
     "search": _search,
     "mentions": _mentions,
@@ -390,6 +404,12 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--chat", required=True, help="id, alias, title substring, or a message link")
     s.add_argument("--message", help="message id, as history prints it after # (not needed with a link)")
     s.add_argument("--context", type=int, default=0, help="messages to show on each side (at most 50)")
+    s = reads("image", "save the inline images of one message to files")
+    s.add_argument("--chat", required=True, help="id, alias, title substring, or a message link")
+    s.add_argument("--message", help="message id, as history prints it after # (not needed with a link)")
+    s.add_argument("--index", type=int, help="only the Nth image of the message, from 1")
+    s.add_argument("--small", action="store_true", help="the small JPEG preview, not the full image")
+    s.add_argument("--out", default=".", help="the folder to save them in (default: the current one)")
     s = reads("search", "substring search over recently active conversations")
     s.add_argument("--query", required=True)
     s.add_argument("--days", type=int, default=14)
