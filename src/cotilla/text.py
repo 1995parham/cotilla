@@ -189,6 +189,20 @@ def utc(dt: datetime) -> str:
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
 
 
+def stamp(ts: str | None) -> str | None:
+    """A chat service time as cotilla writes every time it outputs: UTC, to the millisecond, with a Z.
+
+    The chat service writes some times with seven digits of fraction ("…24.3330000Z") and others
+    with three; both become "…24.333Z". None stays None, and a time that does not parse is kept as
+    it is.
+    """
+    try:
+        at = instant(ts)
+    except ValueError:
+        return ts
+    return utc(at) if at else ts
+
+
 def before(ts: str | None, since: datetime) -> bool:
     """Whether a chat service time comes before `since`; a missing time counts as before."""
     t = instant(ts)
@@ -444,7 +458,7 @@ def simplify_msg(m: dict, me: str | None, conv: str | None = None) -> dict:
             "from": m.get("imdisplayname") or sender_mri(m),
             "fromId": sender_mri(m),
             "mine": is_mine(m, me),
-            "created": m.get("originalarrivaltime") or m.get("composetime"),
+            "created": stamp(m.get("originalarrivaltime") or m.get("composetime")),
             "type": m.get("messagetype"),
             "kind": k,
             "subject": props.get("subject"),
@@ -660,7 +674,7 @@ def summarise(conv: dict, me: str | None, names: dict[str, str] | None = None) -
             "id": conv["id"],
             "title": title_of(conv, me, names if names is not None else member_names([conv], me)),
             "kind": kind(conv),
-            "last": last_ts,
+            "last": stamp(last_ts),
             "lastFrom": last.get("imdisplayname"),
             "lastMine": bool(last) and is_mine(last, me),
             "lastText": preview_of(last) if last else "",

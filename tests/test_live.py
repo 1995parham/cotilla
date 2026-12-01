@@ -1150,3 +1150,71 @@ def test_a_lookup_that_breaks_otherwise_still_lists(monkeypatch):
 
     monkeypatch.setattr(fake, "pages", boom)
     assert {x["title"] for x in ops.op_chats()} == {"1:1 with 00000000"}
+
+
+# times: every time cotilla outputs is UTC, to the millisecond, with a Z
+
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z")
+
+
+def seven_digits(at: datetime) -> str:
+    """A time as the chat service writes `originalarrivaltime`: seven digits of fraction."""
+    return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{at.microsecond:06d}0Z"
+
+
+@pytest.mark.parametrize(
+    ("raw_time", "shown"),
+    [
+        ("2026-12-01T07:15:24.3330000Z", "2026-12-01T07:15:24.333Z"),
+        ("2026-12-01T07:01:12.000Z", "2026-12-01T07:01:12.000Z"),
+        ("2026-12-01T07:01:12Z", "2026-12-01T07:01:12.000Z"),
+        ("2026-12-01T08:01:12.5+01:00", "2026-12-01T07:01:12.500Z"),
+        (None, None),
+        ("not a time", "not a time"),
+    ],
+)
+def test_a_time_is_written_one_way(raw_time, shown):
+    assert text.stamp(raw_time) == shown
+
+
+def test_history_chats_and_calls_write_every_time_one_way(monkeypatch, capsys):
+    now = datetime.now(UTC).replace(microsecond=333000)
+    call_start = raw("2", test_calls.started(CALL_IDS[0], None, conv=GROUP), "Event/Call")
+    call_start |= {"originalarrivaltime": seven_digits(now - timedelta(minutes=9))}
+    call_end = test_calls.ended(CALL_IDS[0], None, 60, [(ADA, "Ada Example")], conv=GROUP)
+    msgs = [
+        raw("1", "<p>first</p>") | {"originalarrivaltime": seven_digits(now - timedelta(minutes=10))},
+        call_start,
+        raw("3", call_end, "Event/Call") | {"originalarrivaltime": seven_digits(now - timedelta(minutes=8))},
+        raw("4", "<p>last</p>") | {"originalarrivaltime": seven_digits(now)},
+    ]
+    conv = {"id": GROUP, "threadProperties": {"topic": "ops"}, "lastMessage": msgs[-1]}
+    use(monkeypatch, conversations=[conv], messages={GROUP: msgs})
+    cli.main(["history", "--chat", GROUP, "--json"])
+    created = [m["created"] for m in json.loads(capsys.readouterr().out)["messages"]]
+    assert all(STAMP.fullmatch(c) for c in created)
+    assert created == sorted(created)
+    assert created[-1] == utc(now)
+    cli.main(["chats", "--json"])
+    assert json.loads(capsys.readouterr().out)[0]["last"] == utc(now)
+    (call,) = ops.op_calls(ended=True)["ended"]
+    assert STAMP.fullmatch(call["startedAt"])
+    assert call["endedAt"] == utc(now - timedelta(minutes=8))
+    assert all(STAMP.fullmatch(m["created"]) for m in ops.op_search("t")["hits"])
+
+
+def test_since_and_catchup_still_cut_at_the_right_message(monkeypatch):
+    now = datetime.now(UTC).replace(microsecond=333000)
+    old = raw("1", "<p>old</p>") | {"originalarrivaltime": seven_digits(now - timedelta(days=2))}
+    new = raw("2", "<p>new</p>") | {"originalarrivaltime": seven_digits(now - timedelta(minutes=1))}
+    mark = int((now - timedelta(minutes=2)).timestamp() * 1000)
+    conv = {
+        "id": GROUP,
+        "threadProperties": {"topic": "ops"},
+        "properties": {"consumptionhorizon": f"{mark};{mark};x"},
+        "lastMessage": new,
+    }
+    use(monkeypatch, conversations=[conv], messages={GROUP: [old, new]})
+    assert [m["id"] for m in ops.op_history(GROUP, since=utc(now - timedelta(days=1)))["messages"]] == ["2"]
+    (chat,) = ops.op_catchup()["chats"]
+    assert [m["id"] for m in chat["messages"]] == ["2"]

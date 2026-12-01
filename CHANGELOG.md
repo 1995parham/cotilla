@@ -48,6 +48,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `--chat` (and the MCP `chat`) finds a channel of your teams that is not among the recent chats by "Team / Channel" or by its name, with the same ambiguity rules, instead of failing with "no chat matches".
 - `chats` (and the MCP `chats`) filters before it takes `--limit`: `--unread`, `--kind` and `--query` look through the 500 most recent conversations, and system conversations no longer count towards the limit, here or in `search`, `mentions` and `waiting`.
 - Two @mentions written next to each other keep a space between them, so two people's names no longer run together.
+- Every time in the output (`created`, `last`, `startedAt`, `endedAt` and the others) is written one way, ISO 8601 in UTC to the millisecond with a Z (`2026-12-01T07:15:24.333Z`), instead of the chat service's mix of three and seven digits of fraction.
 - A table in a message keeps one row a line, its cells separated by " | ", instead of running the cells together.
 
 ### Security

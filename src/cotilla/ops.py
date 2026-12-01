@@ -44,6 +44,7 @@ from cotilla.text import (
     reorder,
     simplify_msg,
     snippet,
+    stamp,
     summarise,
     thread_id,
     utc,
@@ -550,7 +551,7 @@ def chat_calls(t: Teams, x: dict, since: str, seen: dict[str, str]) -> tuple[lis
         seen |= call_names(content, me)
         if not info["callId"]:
             continue
-        row = info | {"at": raw.get("originalarrivaltime") or raw.get("composetime"), "id": raw.get("id")}
+        row = info | {"at": stamp(raw.get("originalarrivaltime") or raw.get("composetime")), "id": raw.get("id")}
         (ends if info["ended"] else starts).setdefault(info["callId"], row)
     chat = {"chatId": x["id"], "chat": named(x["id"], x["title"], me, seen), "kind": x["kind"]}
     now = datetime.now(UTC)
@@ -678,7 +679,7 @@ def feed_row(raw: dict) -> dict | None:
         "chatId": chat,
         "id": message,
         "from": activity.get("sourceUserImDisplayName") or None,  # the item's own sender is the feed
-        "created": activity.get("activityTimestamp") or raw.get("originalarrivaltime"),
+        "created": stamp(activity.get("activityTimestamp") or raw.get("originalarrivaltime")),
         "text": snippet(clean(str(activity.get("messagePreview") or "")), ""),
         "link": message_link(chat, message, str(post) if post else None),
     }
