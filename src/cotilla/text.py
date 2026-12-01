@@ -85,12 +85,24 @@ def _untag(content: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", content).strip()
 
 
+def tidy(text: str) -> str:
+    """`text` with Windows and old Mac line ends as "\\n", no space at the end of a line, a line of
+    only spaces left empty, and at most one blank line in a row.
+
+    The chat service puts "\\n\\r\\n\\n\\r\\n" between the paragraphs of a message, which would
+    otherwise show as lines that hold only spaces.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = "\n".join(line.rstrip() for line in text.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 def text_of(content: str | None, mtype: str | None = "RichText/Html") -> str:
-    """The text of a message: plain text as it is, HTML without its tags and entities."""
+    """The text of a message: plain text as it is, HTML without its tags and entities, both tidied."""
     content = clean(content or "")
     if mtype and "Html" not in mtype:  # plain text: a "<" or an "&amp;" in it is what the sender typed
-        return content.strip()
-    return html.unescape(_untag(content)).replace("\xa0", " ").strip()
+        return tidy(content)
+    return tidy(html.unescape(_untag(content)).replace("\xa0", " "))
 
 
 def card_texts(content: str | None) -> list[str]:

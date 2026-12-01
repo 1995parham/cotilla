@@ -70,7 +70,7 @@ def print_messages(o: dict) -> None:
         if m.get("subject"):
             print(f"  ## {m['subject']}")
         for line in (m["text"] or "").splitlines():
-            print(f"  {line}")
+            print(f"  {line}" if line else "")
         if m["files"]:
             print(f"  📎 {', '.join(filter(None, m['files']))}")
         if m["reactions"]:
