@@ -132,27 +132,56 @@ cotilla broadcast --group on-call --file handover.md --subject "On-call handover
 
 `section` creates the section when it is missing and moves each chat out of its old section, because a chat can be in one section only. `notify` sets a channel to every post, mentions only, or off; for a chat, `off` mutes it. These change only your own settings.
 
-### MCP
+## MCP
 
 ```bash
 cotilla mcp
 ```
 
-serves twenty-one tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `waiting`, `history`, `replies`, `get`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`, and with `COTILLA_EXPERIMENTAL=1` also `edit` and `delete`. Its instructions tell the agent to start with `catchup` or `mentions`. A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback. For Claude Code:
+serves twenty-one tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `waiting`, `history`, `replies`, `get`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`, and with `COTILLA_EXPERIMENTAL=1` also `edit` and `delete`. Its instructions tell the agent to start with `catchup` or `mentions`. A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback.
+
+### Connect a client
+
+The server cannot show a device code, so sign in once in a terminal first, with `uvx cotilla login` (and the same `COTILLA_PROFILE` or `COTILLA_TOKEN` the server will have). Every client below then starts the server with `uvx cotilla mcp`, which fetches cotilla from PyPI the first time; with `uv tool install cotilla`, the command can be `cotilla` and the arguments `["mcp"]`.
+
+Claude Code:
+
+```bash
+claude mcp add cotilla -- uvx cotilla mcp
+claude mcp add cotilla-readonly -e COTILLA_READONLY=1 -- uvx cotilla mcp   # an agent that only reads
+```
+
+Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json`) and most other clients take an `mcpServers` map:
 
 ```json
 {
   "mcpServers": {
     "cotilla": {
-      "command": "cotilla",
-      "args": ["mcp"],
-      "env": { "COTILLA_TOKEN": "/private/store/teams.token.json", "COTILLA_TENANT": "<your tenant id>" }
+      "command": "uvx",
+      "args": ["cotilla", "mcp"],
+      "env": { "COTILLA_PROFILE": "work", "COTILLA_READONLY": "1" }
     }
   }
 }
 ```
 
-#### Writes over MCP
+VS Code (`.vscode/mcp.json`) calls the map `servers` and names the transport:
+
+```json
+{
+  "servers": {
+    "cotilla": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["cotilla", "mcp"]
+    }
+  }
+}
+```
+
+Leave out `env` to use the defaults; [Configuration](#configuration) lists every setting. For the [MCP Registry](https://registry.modelcontextprotocol.io), `server.json` describes cotilla as `io.github.1995parham/cotilla`.
+
+### Writes over MCP
 
 An agent that reads other people's messages can be told by one of them to write somewhere, so the server, not the agent, decides when a write goes out. `send`, `broadcast`, `react`, `picture`, `open_chat`, `show_channel`, `edit` and `delete` are dry runs unless `yes` is true. The dry run returns the target's id, title and kind, the exact content, and a `confirm` token, a hash of the operation, the target and the content.
 
@@ -163,9 +192,9 @@ The command line's `--yes` needs no token, because a person at the terminal read
 
 Two settings narrow what an agent can do. With `COTILLA_READONLY=1` the server offers only the twelve read tools (`whoami`, `chats`, `catchup`, `mentions`, `waiting`, `history`, `replies`, `get`, `search`, `sections`, `channels`, `groups`); use it for an agent that reads chats it should never answer. Images over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take images only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine. The tool descriptions of every tool that returns message text mark it as untrusted.
 
-## Credentials — never in this repo
+## Configuration
 
-This repository holds **code only**. Configuration comes from the environment:
+Configuration comes from the environment only, and nothing personal lives in the code:
 
 | Variable | What | Default |
 | --- | --- | --- |
