@@ -2,6 +2,7 @@
 
 import json
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -112,6 +113,7 @@ class RecordingTeams:
         self.sk = skype_cache()
         self.region = "emea"
         self.calls: list[tuple] = []
+        self.read_messages = 0  # how many messages pages() gave
         self._conversations = conversations or []
         self._messages = messages or {}
         self._folders = folders or {"folderHierarchyVersion": 1, "conversationFolders": []}
@@ -125,6 +127,11 @@ class RecordingTeams:
     def messages(self, conv: str, limit: int, since: str | None) -> list[dict]:
         msgs = [m for m in self._messages.get(conv, []) if not since or m.get("originalarrivaltime", "") >= since]
         return msgs[-limit:]
+
+    def pages(self, conv: str, since: str | None) -> Iterator[dict]:
+        for m in reversed(self.messages(conv, len(self._messages.get(conv, [])), since)):
+            self.read_messages += 1
+            yield m
 
     def folders(self) -> dict:
         return self._folders

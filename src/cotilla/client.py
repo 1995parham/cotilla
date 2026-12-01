@@ -3,7 +3,9 @@
 import json
 import random
 import time
+from collections.abc import Iterator
 from email.utils import parsedate_to_datetime
+from itertools import islice
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
@@ -141,27 +143,30 @@ class Teams:
             url, params = (data.get("_metadata") or {}).get("backwardLink"), None
         return out[:limit]
 
-    def messages(self, conv: str, limit: int, since: str | None) -> list[dict]:
-        """The last `limit` messages of a conversation, oldest first; with `since` (an ISO time), only
-        the ones that arrived at or after it, compared as instants."""
+    def pages(self, conv: str, since: str | None) -> Iterator[dict]:
+        """The messages of a conversation, newest first, a page fetched only when the last is used up.
+
+        With `since` (an ISO time), it stops at the first message that arrived before it, compared
+        as instants.
+        """
         start = instant(since)
-        out: list[dict] = []
         url: str | None = f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages"
         params: dict | None = {"view": "msnp24Equivalent|supportsMessageProperties", "pageSize": 200, "startTime": 1}
-        while url and len(out) < limit:
+        while url:
             data = self.call("GET", url, params=params)
             batch = data.get("messages", [])
             if not batch:
-                break
+                return
             for m in batch:
                 if start and before(m.get("originalarrivaltime"), start):
-                    url = None
-                    break
-                out.append(m)
-            else:
-                url = (data.get("_metadata") or {}).get("backwardLink")
+                    return
+                yield m
+            url = (data.get("_metadata") or {}).get("backwardLink")
             params = None
-        return list(reversed(out[:limit]))  # oldest first
+
+    def messages(self, conv: str, limit: int, since: str | None) -> list[dict]:
+        """The last `limit` messages of a conversation since `since`, oldest first; see `pages`."""
+        return list(reversed(list(islice(self.pages(conv, since), limit))))
 
     def send(self, conv: str, content: str, subject: str | None = None) -> dict:
         """Post to a chat, a channel (a new post) or a channel thread (`<channel>;messageid=<post>`)."""

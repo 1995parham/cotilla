@@ -69,6 +69,8 @@ def print_messages(o: dict) -> None:
         if m["reactions"]:
             print("  " + "  ".join(f"{r['key']} {r['count']}{' (you)' if r['mine'] else ''}" for r in m["reactions"]))
         print()
+    if o.get("more"):
+        print("older messages remain: raise --limit or set --since", file=sys.stderr)
 
 
 def print_lines(lines: list[str]) -> None:

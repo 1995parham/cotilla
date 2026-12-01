@@ -42,6 +42,7 @@ NOTIFY = {
 }
 MAX_IMAGE = 10 * 2**20  # bytes: a larger image is refused before it is read
 IMAGE_HEAD = 2**20  # what a dry run reads of an image to learn its type and size
+HISTORY_SCAN, HISTORY_FLOOR = 10, 1000  # history reads at most this many raw messages per one it keeps
 
 
 def load_image(path: str, whole: bool = True, root: Path | None = None) -> tuple[bytes, str]:
@@ -165,9 +166,11 @@ def op_chats(unread: bool = False, kind_: str | None = None, query: str | None =
 def op_history(
     chat: str, since: str | None = None, limit: int = 50, thread: str | None = None, include_deleted: bool = False
 ) -> dict:
-    """The messages people wrote in one conversation, and its calls, oldest first.
+    """The last `limit` messages people wrote in one conversation, and its calls, oldest first.
 
-    A deleted message is left out, or kept as "[deleted]" with `include_deleted`.
+    Roster and topic events do not count towards `limit`: the history is read further back until
+    `limit` messages are kept or it ends, and `more` says whether older ones remain. A deleted
+    message is left out, or kept as "[deleted]" with `include_deleted`.
     """
     try:
         since = utc(start) if (start := instant(since)) else None
@@ -175,8 +178,20 @@ def op_history(
         raise CotillaError(f"since {since!r} is not an ISO date or time, such as 2026-10-01") from None
     t = Teams()
     cid = resolve(t, chat)
-    msgs = [simplify_msg(m, t.sk.get("me")) for m in t.messages(thread_id(cid, thread), limit, since)]
-    return {"id": cid, "messages": [m for m in msgs if chatty(m, include_deleted)]}
+    kept: list[dict] = []
+    more = False
+    for n, raw in enumerate(t.pages(thread_id(cid, thread), since)):
+        if n >= max(limit * HISTORY_SCAN, HISTORY_FLOOR):
+            more = True  # a long run of events: stop reading rather than page through all of it
+            break
+        m = simplify_msg(raw, t.sk.get("me"))
+        if not chatty(m, include_deleted):
+            continue
+        if len(kept) >= limit:
+            more = True
+            break
+        kept.append(m)
+    return {"id": cid, "messages": kept[::-1], "more": more}
 
 
 def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:

@@ -280,3 +280,36 @@ def test_history_since_is_sent_in_utc(monkeypatch):
     monkeypatch.setattr(ops, "Teams", Spy)
     ops.op_history(CHAT, since="2026-11-30T11:03:00+01:00")
     assert seen == ["2026-11-30T10:03:00.000Z"]
+
+
+def numbered(n: int, mtype: str = "RichText/Html") -> dict:
+    return message(f"<p>m{n}</p>", mtype, id=str(n), originalarrivaltime=f"2026-11-30T10:{n:02d}:00.000Z")
+
+
+def test_history_limit_counts_chatty_only_and_sets_more(monkeypatch):
+    msgs = [numbered(n, "RichText/Html" if n % 3 == 0 else "ThreadActivity/AddMember") for n in range(30)]
+    fake = RecordingTeams(messages={CHAT: msgs})
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    got = ops.op_history(CHAT, limit=4)
+    assert [m["id"] for m in got["messages"]] == ["18", "21", "24", "27"]
+    assert got["more"] is True
+    whole = ops.op_history(CHAT, limit=10)
+    assert len(whole["messages"]) == 10
+    assert whole["more"] is False
+
+
+def test_history_stops_reading_a_long_run_of_events(monkeypatch):
+    msgs = [numbered(0)] + [numbered(n, "ThreadActivity/TopicUpdate") for n in range(1, 59)]
+    fake = RecordingTeams(messages={CHAT: msgs * 30})
+    monkeypatch.setattr(ops, "HISTORY_FLOOR", 50)
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    got = ops.op_history(CHAT, limit=3)
+    assert got["more"] is True
+    assert got["messages"] == []
+    assert fake.read_messages == 51
+
+
+def test_cli_history_says_when_more_remain(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "op_history", lambda *_a: {"messages": [], "more": True})
+    cli.main(["history", "--chat", "x"])
+    assert capsys.readouterr().err == "older messages remain: raise --limit or set --since\n"
