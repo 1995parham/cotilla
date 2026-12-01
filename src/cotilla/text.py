@@ -8,6 +8,8 @@ import base64
 import html
 import json
 import re
+import secrets
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
@@ -762,12 +764,8 @@ CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 LT = re.compile(r"<(?![a-z][a-z0-9+.-]*:[^\s<>]*>)", re.IGNORECASE)  # every "<" but an autolink's
 
 
-def escape_html(text: str) -> str:
-    """Markdown with each "<" outside code written as "&lt;", so `List<String>` stays text, not a tag.
-
-    Code fences and code spans are left alone, since markdown escapes them itself, and so is an
-    autolink such as <https://example.com>.
-    """
+def outside_code(text: str, change: Callable[[str], str]) -> str:
+    """`text` (markdown) with `change` applied to each part outside its code fences and code spans."""
     out, fence = [], ""
     for line in text.splitlines(keepends=True):
         m = FENCE.match(line)
@@ -781,20 +779,72 @@ def escape_html(text: str) -> str:
         else:
             parts, at = [], 0
             for span in CODE_SPAN.finditer(line):
-                parts += [LT.sub("&lt;", line[at : span.start()]), span.group(0)]
+                parts += [change(line[at : span.start()]), span.group(0)]
                 at = span.end()
-            out.append("".join([*parts, LT.sub("&lt;", line[at:])]))
+            out.append("".join([*parts, change(line[at:])]))
     return "".join(out)
 
 
-def body_html(text: str, raw_html: bool = False) -> str:
+def escape_html(text: str) -> str:
+    """Markdown with each "<" outside code written as "&lt;", so `List<String>` stays text, not a tag.
+
+    Code fences and code spans are left alone, since markdown escapes them itself, and so is an
+    autolink such as <https://example.com>.
+    """
+    return outside_code(text, lambda part: LT.sub("&lt;", part))
+
+
+# A mention in markdown: @[Name], or @[Label](<object id or MRI>) for a person named by id. A "@\["
+# is a literal "@[", since markdown reads "\[" as "[".
+MENTION_REF = re.compile(r"(?<!\\)@\[([^\[\]\n]+)\](?:\(([^()\s]+)\))?")
+MENTION_TYPE = "http://schema.skype.com/Mention"
+
+
+def mention_refs(text: str) -> list[tuple[str, str | None]]:
+    """(label, object id or MRI, or None) of each mention of `text` (markdown) outside code, in order."""
+    found: list[tuple[str, str | None]] = []
+
+    def collect(part: str) -> str:
+        found.extend((m.group(1).strip(), m.group(2)) for m in MENTION_REF.finditer(part))
+        return part
+
+    outside_code(text, collect)
+    return found
+
+
+def mentions_property(mentions: list[dict]) -> str:
+    """The `mentions` property of a message whose Nth Mention span (itemid N) names `mentions[N]`."""
+    rows = [
+        {"@type": MENTION_TYPE, "itemid": i, "mri": x["mri"], "mentionType": "person", "displayName": x["name"]}
+        for i, x in enumerate(mentions)
+    ]
+    return json.dumps(rows, ensure_ascii=False)
+
+
+def body_html(text: str, raw_html: bool = False, mentions: list[dict] | None = None) -> str:
     """The HTML a message is sent as: markdown, whose raw HTML is shown as text, or `text` as it is.
 
-    Only `raw_html` lets HTML through, and it goes out unsanitised.
+    Only `raw_html` lets HTML through, and it goes out unsanitised. With `mentions` ({name, mri},
+    one for each of `mention_refs(text)`, in order), each @[...] becomes a Mention span of its name.
     """
     if raw_html:
         return text
-    return markdown.markdown(escape_html(text), extensions=["fenced_code", "tables", "nl2br"])
+    marks: list[str] = []
+    if mentions is not None:
+        nonce = secrets.token_hex(6)
+
+        def mark(_m: re.Match) -> str:
+            marks.append(f"cotillamention{nonce}n{len(marks)}x")
+            return marks[-1]
+
+        text = outside_code(text, lambda part: MENTION_REF.sub(mark, part))
+        if len(marks) != len(mentions):
+            raise CotillaError(f"the text has {len(marks)} mention(s), but {len(mentions)} were resolved")
+    out = markdown.markdown(escape_html(text), extensions=["fenced_code", "tables", "nl2br"])
+    for i, (token, x) in enumerate(zip(marks, mentions or [], strict=True)):
+        span = f'<span itemtype="{MENTION_TYPE}" itemscope="" itemid="{i}">{html.escape(x["name"], quote=False)}</span>'
+        out = out.replace(token, span, 1)
+    return out
 
 
 REPLY_PREVIEW = 150  # characters of the quoted message that a reply shows, as the Teams client cuts it

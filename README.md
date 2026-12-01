@@ -118,11 +118,14 @@ cotilla react --chat "Team" --message 1795… --emoji 👍           # dry run; 
 cotilla react --chat "Team" --message 1795… --emoji like --remove --yes
 cotilla send --chat "Team" --text "The report:" --image page1.png --image page2.png
 cotilla send --chat "Team" --reply-to 1795… --text "done"     # quote that message above the text
+cotilla send --chat "Team" --text "@[Ada Lovelace] the build is green"   # a real mention: Ada gets a notification
 cotilla open-chat --user <entra object id>                       # dry run; --yes returns the id, created when missing
 cotilla picture --chat "Team" --file logo.png                    # dry run; you must be the chat's admin
 ```
 
 `send --reply-to <message id>` quotes one message of a chat above the text, as the Reply of the Teams client does: the quote names who wrote it and shows the start of its text, and the dry run shows the message it quotes. A deleted message, a call or a roster event cannot be quoted, and a channel takes no quote: reply under the post with `--thread` instead. The MCP `send` takes the same as `reply_to`.
+
+`@[Full Name]` in the text of `send`, `broadcast` or `edit` is a real Teams mention, which notifies that person, and `@[Label](<object id>)` mentions a person by id under any label, such as a first name. `@[Full Name]` must be the whole name, in any case, of exactly one person cotilla knows: from the name cache (see [Configuration](#configuration)) or from the newest 200 messages of the chat. In a chat or a group, that person must also be a member of it; a channel's thread does not list its team's members, so there the name alone counts, and `broadcast`, which sends one text to several chats, takes names from the name cache only. A name that nobody has, or that two people share, stops with the candidates and their ids, as a chat title does. The dry run lists each person a mention notifies, and the confirm token covers who they are, so the same text cannot notify someone else after the preview. An `@[` inside a code span or a code fence stays text, and `@\[` writes a literal `@[`. `--html` sends no mentions.
 
 `send` and `broadcast` take markdown. HTML in it is shown as text, not sent as tags, so `List<String>` arrives as written and no hidden tag goes out in your name; code spans and fences are left as they are. `--html` sends the text as HTML exactly as given, unsanitised, and only the command line has it.
 

@@ -12,7 +12,7 @@ class FakeTeams:
     def __init__(self):
         self.sent = []
 
-    def send(self, conv, content, subject=None):
+    def send(self, conv, content, subject=None, props=None):
         if conv == "19:broken@thread.v2":
             raise CotillaError("chatsvc -> HTTP 403")
         self.sent.append((conv, subject))

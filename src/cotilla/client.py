@@ -230,10 +230,15 @@ class Teams:
             "POST", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages", json=self._body(content, props)
         )
 
-    def edit(self, conv: str, message: str, content: str) -> None:
+    def edit(self, conv: str, message: str, content: str, props: dict | None = None) -> None:
         """Replace the text of one of the user's messages. Experimental, like `message`."""
         path = f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}"
-        self.call("PUT", path, json={**self._body(content, {}), "skypeeditedid": message})
+        self.call("PUT", path, json={**self._body(content, props or {}), "skypeeditedid": message})
+
+    def members(self, conv: str) -> list[str]:
+        """The MRIs of a thread's members. A channel's thread lists only a few, not its team's members."""
+        thread = self.call("GET", f"/v1/threads/{quote(conv, safe='')}", params={"view": "msnp24Equivalent"})
+        return [m["id"] for m in thread.get("members") or [] if isinstance(m, dict) and m.get("id")]
 
     def delete(self, conv: str, message: str) -> None:
         """Delete one of the user's messages; it stays in the history as deleted. Experimental, like `message`."""

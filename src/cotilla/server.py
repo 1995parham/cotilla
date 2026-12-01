@@ -54,9 +54,10 @@ These tools act on the user's own Microsoft Teams account: what they send appear
 
 - `send`, `broadcast`, `react`, `picture`, `open_chat` and `show_channel` are DRY RUNS unless
   `yes` is true. Show the user the recipient and the exact text (or the message and the
-  reaction) from the preview, and call again with `yes: true` and the preview's `confirm` token
-  only after they agree. The call is refused when the target or the text changed since the
-  preview. A client that can show a form asks the user itself before the write goes out.
+  reaction, and who an @[Name] mention notifies) from the preview, and call again with
+  `yes: true` and the preview's `confirm` token only after they agree. The call is refused when
+  the target or the text changed since the preview. A client that can show a form asks the user
+  itself before the write goes out.
 - `react` takes a message id from `history`; `history` lists each message's reactions.
 - `open_chat` makes the one-on-one chat with a person (object id or MRI) that `send` then uses;
   `show_channel` joins channels the team list hides.
@@ -163,6 +164,12 @@ def _upload_dir(images: list[str]) -> Path | None:
     if images and config.UPLOAD_DIR is None:
         raise CotillaError("images over MCP are off: set COTILLA_UPLOAD_DIR to the folder they may come from")
     return config.UPLOAD_DIR
+
+
+def _notified(r: dict) -> str:
+    """The people a write @mentions, for the approval question: they get a notification."""
+    people = ", ".join(m["name"] for m in r.get("mentions") or [])
+    return f"\n\nMentions, who get a notification: {people}" if people else ""
 
 
 def _shown(title: str | None, cid: str) -> str:
@@ -379,9 +386,11 @@ def _add_writes(server: "MCPServer") -> None:
         reply_to: str | None = None,
     ) -> dict:
         """Send markdown as the user. A dry run unless yes is true: show the user the preview, and pass its
-        `confirm` back with yes once they agree. images: PNG or JPEG files from the folder COTILLA_UPLOAD_DIR
-        names (images are refused without it), shown inline below the text. reply_to: a message id of the
-        chat, quoted above the text as Teams' Reply does (in a channel, use thread: the post's id)."""
+        `confirm` back with yes once they agree. @[Full Name] mentions a person (a real mention, which
+        notifies them), and @[Label](object id) one named by id; the preview lists who is mentioned.
+        images: PNG or JPEG files from the folder COTILLA_UPLOAD_DIR names (images are refused without
+        it), shown inline below the text. reply_to: a message id of the chat, quoted above the text as
+        Teams' Reply does (in a channel, use thread: the post's id)."""
         root = _upload_dir(images or [])
         kw = {"thread": thread, "images": images, "upload_dir": root, "reply_to": reply_to}
         r = await _off_loop(op_send, chat, text, False, **kw)
@@ -390,7 +399,7 @@ def _add_writes(server: "MCPServer") -> None:
         pics = "".join(f"\n  image: {x['path']}" for x in r["images"])
         quoted = r.get("replyTo")
         reply = f"\n\nIn reply to {quoted['from']}: {quoted['text']}" if quoted else ""
-        question = f"Send this as you to {_shown(r['title'], r['to'])}?{reply}\n\n{text}{pics}"
+        question = f"Send this as you to {_shown(r['title'], r['to'])}?{reply}{_notified(r)}\n\n{text}{pics}"
         token = await _approve(ctx, question, r, confirm)
         return await _off_loop(op_send, chat, text, True, confirm=token, **kw)
 
@@ -449,14 +458,15 @@ def _add_writes(server: "MCPServer") -> None:
     async def broadcast(
         group: str, text: str, ctx: Context, yes: bool = False, subject: str | None = None, confirm: str | None = None
     ) -> dict:
-        """Send one markdown message to every chat and channel of a group. A dry run unless yes is true:
+        """Send one markdown message to every chat and channel of a group; @[Full Name] mentions a person
+        cotilla has seen, @[Label](object id) anyone. A dry run unless yes is true:
         show the targets and the text, and pass the preview's `confirm` back with yes once the user agrees.
         subject: the title of a channel post."""
         r = await _off_loop(op_broadcast, group, text, False, subject)
         if not yes:
             return r
         targets = "".join(f"\n  {x['ref']}  {x['id'] or '(not found)'}" for x in r["targets"])
-        question = f"Send this as you to every chat of the group {group}?{targets}\n\n{text}"
+        question = f"Send this as you to every chat of the group {group}?{targets}{_notified(r)}\n\n{text}"
         token = await _approve(ctx, question, r, confirm)
         return await _off_loop(op_broadcast, group, text, True, subject, confirm=token)
 
@@ -490,7 +500,9 @@ def _add_experimental_writes(server: "MCPServer") -> None:
         r = await _off_loop(op_edit, chat, message, text, False)
         if not yes:
             return r
-        question = f"Edit your message in {_shown(r['title'], r['chat'])}?\n\nWas: {r['was']}\n\nNow: {text}"
+        question = (
+            f"Edit your message in {_shown(r['title'], r['chat'])}?{_notified(r)}\n\nWas: {r['was']}\n\nNow: {text}"
+        )
         token = await _approve(ctx, question, r, confirm)
         return await _off_loop(op_edit, chat, message, text, True, confirm=token)
 

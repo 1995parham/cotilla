@@ -133,6 +133,7 @@ class RecordingTeams:
         self._messages = messages or {}
         self._folders = folders or {"folderHierarchyVersion": 1, "conversationFolders": []}
         self._channels = channels or {}
+        self.rosters: dict[str, list[str]] = {}  # the members() of each thread; others fail
         self.images: dict[str, tuple[bytes, str]] = {}  # what ams_get returns for each URL; others fail
         self.downloaded: list[str] = []  # the URLs ams_get was asked for
 
@@ -180,8 +181,13 @@ class RecordingTeams:
         self.calls.append(("send", conv, content, subject, *([props] if props else [])))
         return {"OriginalArrivalTime": 1}
 
-    def edit(self, conv: str, message: str, content: str) -> None:
-        self.calls.append(("edit", conv, message, content))
+    def edit(self, conv: str, message: str, content: str, props: dict | None = None) -> None:
+        self.calls.append(("edit", conv, message, content, *([props] if props else [])))
+
+    def members(self, conv: str) -> list[str]:
+        if conv not in self.rosters:
+            raise CotillaError(f"chatsvc GET /v1/threads/{conv} -> HTTP 404")
+        return self.rosters[conv]
 
     def delete(self, conv: str, message: str) -> None:
         self.calls.append(("delete", conv, message))

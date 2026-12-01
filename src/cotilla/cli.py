@@ -243,7 +243,14 @@ def _broadcast(args: argparse.Namespace) -> None:
         state = "error: " + x["error"] if x.get("error") else ("sent" if x.get("sent") else "would send")
         print(f"  {x['ref']}  {x['id'] or ''}  {state}")
     if r["dryRun"]:
-        print(f"\nDRY RUN — {r['group']}, subject {r['subject']!r}:\n{r['html']}\n\nre-run with --yes to send")
+        head = f"{r['group']}, subject {r['subject']!r}:{notified(r)}"
+        print(f"\nDRY RUN — {head}\n{r['html']}\n\nre-run with --yes to send")
+
+
+def notified(r: dict) -> str:
+    """A line that names the people a write @mentions, who get a notification; "" for none."""
+    people = ", ".join(f"{m['name']} ({m['mri']})" for m in r.get("mentions") or [])
+    return f"\nmentions, who get a notification: {people}" if people else ""
 
 
 def named(r: dict, key: str) -> str:
@@ -257,10 +264,11 @@ def _send(args: argparse.Namespace) -> None:
     pics = "".join(f"\n  🖼 {x['path']} ({x['width']}×{x['height']})" for x in r["images"])
     quoted = r.get("replyTo")
     reply = f"\nin reply to {quoted['from']} #{quoted['id']}: {quoted['text']}" if quoted else ""
+    head = f"{reply}{notified(r)}"
     print(
-        f"DRY RUN — would post to {named(r, 'to')}:{reply}\n{r['html']}{pics}\n\nre-run with --yes to send"
+        f"DRY RUN — would post to {named(r, 'to')}:{head}\n{r['html']}{pics}\n\nre-run with --yes to send"
         if r["dryRun"]
-        else f"sent to {named(r, 'to')}{reply}{pics}"
+        else f"sent to {named(r, 'to')}{head}{pics}"
     )
 
 
@@ -273,7 +281,7 @@ def _react(args: argparse.Namespace) -> None:
 
 def _edit(args: argparse.Namespace) -> None:
     r = op_edit(args.chat, args.message, args.text, args.yes, args.html)
-    line = f"#{r['message']} in {named(r, 'chat')}:\n  was: {r['was']}"
+    line = f"#{r['message']} in {named(r, 'chat')}:{notified(r)}\n  was: {r['was']}"
     print(f"DRY RUN — would edit {line}\n  now: {r['html']}\n\nre-run with --yes" if r["dryRun"] else f"edited {line}")
 
 

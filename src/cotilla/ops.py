@@ -34,6 +34,8 @@ from cotilla.text import (
     is_link,
     kind,
     member_names,
+    mention_refs,
+    mentions_property,
     message_link,
     move_actions,
     mri_of,
@@ -791,6 +793,52 @@ def op_sections(name: str | None = None, with_chats: bool = False) -> list[dict]
     return out
 
 
+MENTION_PAGE = 200  # how many of a chat's newest messages are read for the names a mention may take
+
+
+def resolve_mentions(t: Teams, text: str, conv: str | None, raw_html: bool = False) -> list[dict]:
+    """[{name, mri}] for each @[...] of `text` (markdown), in order; none for `raw_html`.
+
+    @[Label](id) names a person by object id or MRI, and keeps the label. @[Name] must be the whole
+    name (in any case) of exactly one person cotilla knows: from the name cache, or from the newest
+    MENTION_PAGE messages of `conv`. When `conv` is a chat or a group, the person must also be one
+    of its members; a channel's thread does not list its team's members, so there the name alone
+    counts. A name nobody or several people have stops with the candidates, as a chat title does.
+    """
+    refs = [] if raw_html else mention_refs(text)
+    if not refs:
+        return []
+    me = t.sk.get("me")
+    names = load_names()
+    members: set[str] | None = None
+    if conv:
+        if not conv.endswith("@thread.tacv2"):
+            members = set(t.members(conv))
+        names |= remember(list(islice(t.pages(conv, None), MENTION_PAGE)), me)
+    pool = {m: n for m, n in names.items() if members is None or m in members}
+    out = []
+    for label, target in refs:
+        if target:
+            out.append({"name": label, "mri": mri_of(target)})
+            continue
+        hits = sorted((n, m) for m, n in pool.items() if n.casefold() == label.casefold())
+        if not hits:
+            where = "of the chat " if members is not None else ""
+            raise CotillaError(
+                f"no member {where}is named {label!r} as far as cotilla knows: write @[{label}](<object id>)"
+            )
+        if len(hits) > 1:
+            listed = "\n".join(f"  {m}  {n}" for n, m in hits)
+            raise CotillaError(f"@[{label}] is ambiguous; write @[{label}](<object id>) with one of:\n{listed}")
+        out.append({"name": hits[0][0], "mri": hits[0][1]})
+    return out
+
+
+def mention_props(mentions: list[dict]) -> dict:
+    """The message properties that make `mentions` notify their people; none without mentions."""
+    return {"mentions": mentions_property(mentions)} if mentions else {}
+
+
 def op_send(
     chat: str,
     text: str,
@@ -817,8 +865,9 @@ def op_send(
     t = Teams()
     x = target_of(t, chat)
     target = thread_id(x["id"], thread)
-    content = body_html(text, raw_html)
-    props: dict[str, Any] = {}
+    mentions = resolve_mentions(t, text, x["id"], raw_html)
+    content = body_html(text, raw_html, mentions or None)
+    props: dict[str, Any] = mention_props(mentions)
     replied = None
     if reply_to:
         quoted = quotable(t, x, reply_to)
@@ -826,8 +875,10 @@ def op_send(
         props["qtdMsgs"] = quoted_property(quoted)
         replied = {"id": quoted["id"], "from": quoted["from"], "text": snippet(quoted["text"], "")}
     shown = [{"path": p, "type": ct, "width": w, "height": h} for p, _, _, ct, w, h in pics]
-    token = confirm_token("send", target, content, *(f"{p}|{mark}" for p, _, mark, *_ in pics))
+    marks = [f"{p}|{mark}" for p, _, mark, *_ in pics]
+    token = confirm_token("send", target, content, *marks, *(m["mri"] for m in mentions))
     out = {"to": target, "title": x["title"], "kind": x["kind"], "images": shown, "replyTo": replied}
+    out["mentions"] = mentions
     if not yes:
         return {"dryRun": True, **out, "html": content, "confirm": token}
     check_confirm(confirm, token)
@@ -1020,13 +1071,15 @@ def op_edit(
     x = target_of(t, chat)
     cid = x["id"]
     m = own_message(t, cid, message, "edit")
-    content = body_html(text, raw_html)
+    mentions = resolve_mentions(t, text, cid, raw_html)
+    content = body_html(text, raw_html, mentions or None)
     out = {"chat": cid, "title": x["title"], "kind": x["kind"], "message": message, "was": (m["text"] or "")[:300]}
-    token = confirm_token("edit", cid, message, content)
+    out["mentions"] = mentions
+    token = confirm_token("edit", cid, message, content, *(x["mri"] for x in mentions))
     if not yes:
         return {"dryRun": True, **out, "html": content, "confirm": token}
     check_confirm(confirm, token)
-    t.edit(cid, message, content)
+    t.edit(cid, message, content, mention_props(mentions) or None)
     return {"dryRun": False, **out}
 
 
@@ -1102,29 +1155,33 @@ def op_broadcast(
     if group not in groups:
         raise CotillaError(f"no group {group!r}; groups: {', '.join(sorted(groups)) or 'none'} ({config.GROUPS})")
     t = Teams()
-    content = body_html(text, raw_html)
+    mentions = resolve_mentions(t, text, None, raw_html)  # by the name cache: one text goes to every chat
+    content = body_html(text, raw_html, mentions or None)
     targets: list[dict[str, Any]] = []
     for ref in groups[group]:
         try:
             targets.append({"ref": ref, "id": resolve(t, ref, write=True)})
         except CotillaError as e:
             targets.append({"ref": ref, "id": None, "error": str(e)})
-    token = confirm_token("broadcast", group, subject, content, *(x["id"] for x in targets))
+    mris = (m["mri"] for m in mentions)
+    token = confirm_token("broadcast", group, subject, content, *(x["id"] for x in targets), *mris)
     if not yes:
         return {
             "dryRun": True,
             "group": group,
             "subject": subject,
             "html": content,
+            "mentions": mentions,
             "targets": targets,
             "confirm": token,
         }
     check_confirm(confirm, token)
+    props = mention_props(mentions) or None
     for x in targets:
         if x["id"] is None:
             continue
         try:
-            t.send(x["id"], content, subject)
+            t.send(x["id"], content, subject, props)
             x["sent"] = True
         except CotillaError as e:
             x["sent"], x["error"] = False, str(e)
