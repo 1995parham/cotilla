@@ -290,3 +290,11 @@ def test_edit_refuses_someone_elses_message_over_mcp():
     result = call("edit", {"chat": "alerts-prod", "message": "1", "text": "x"})
     assert result.is_error
     assert "only your own messages" in text(result)
+
+
+def test_edit_dry_run_over_mcp_sends_nothing(mine):
+    result = call("edit", {"chat": "alerts-prod", "message": "2", "text": "the disk"})
+    assert not result.is_error, text(result)
+    r = json.loads(text(result))
+    assert (r["dryRun"], r["was"], r["html"]) == (True, "teh disk", "<p>the disk</p>")
+    assert mine.calls == []
