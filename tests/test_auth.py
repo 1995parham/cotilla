@@ -1,11 +1,16 @@
-"""The parts of the login that need no network: the display name from the cached id token."""
+"""The login with MSAL and authsvc faked: the token, the skype token cache and the device flow."""
 
 import base64
 import json
+import os
+import stat
+import time
 
 import msal
+import pytest
 
-from cotilla import auth
+from cotilla import auth, config
+from cotilla.errors import CotillaError
 
 
 class FakeCache(msal.SerializableTokenCache):
@@ -29,3 +34,186 @@ def test_cached_name_skips_corrupt_id_tokens():
 
 def test_cached_name_without_a_usable_token():
     assert auth._cached_name(FakeCache("broken"), {"home_account_id": "x"}) is None
+
+
+ACCOUNT = {
+    "home_account_id": "home",
+    "local_account_id": "00000000-0000-4000-8000-000000000001",
+    "username": "ada@acme.example",
+}
+
+
+class FakeApp:
+    """The parts of msal.PublicClientApplication that cotilla uses, with canned answers."""
+
+    def __init__(self, accounts=(), result=None, flow=None):
+        self.accounts = list(accounts)
+        self.result = result
+        self.flow = flow or {"user_code": "ABCD", "message": "Go to the device login page and enter ABCD"}
+        self.scopes: list[list[str]] = []
+
+    def get_accounts(self):
+        return self.accounts
+
+    def acquire_token_silent(self, scopes, account):
+        self.scopes.append(scopes)
+        return self.result
+
+    def initiate_device_flow(self, scopes):
+        self.scopes.append(scopes)
+        return self.flow
+
+    def acquire_token_by_device_flow(self, flow):
+        return self.result
+
+
+@pytest.fixture
+def app(monkeypatch):
+    fake = FakeApp()
+    cache = FakeCache(id_token({"name": "Ada Example"}))
+    monkeypatch.setattr(auth, "_app", lambda: (fake, cache))
+    return fake
+
+
+def test_token_without_an_account_says_not_logged_in(app):
+    with pytest.raises(CotillaError, match="not logged in"):
+        auth.token()
+
+
+def test_token_without_an_access_token_says_not_logged_in(app):
+    app.accounts = [ACCOUNT]
+    app.result = {"error": "invalid_grant"}
+    with pytest.raises(CotillaError, match="refresh token expired"):
+        auth.token()
+
+
+def test_token_fills_the_claims_from_the_account(app):
+    app.accounts = [ACCOUNT]
+    app.result = {"access_token": "aad"}
+    got = auth.token(auth.CSA_SCOPE)
+    assert got["id_token_claims"] == {
+        "oid": "00000000-0000-4000-8000-000000000001",
+        "preferred_username": "ada@acme.example",
+        "name": "Ada Example",
+    }
+    assert app.scopes == [[auth.CSA_SCOPE]]
+
+
+def test_token_keeps_the_claims_it_was_given(app):
+    app.accounts = [ACCOUNT]
+    app.result = {"access_token": "aad", "id_token_claims": {"oid": "x"}}
+    assert auth.token()["id_token_claims"] == {"oid": "x"}
+
+
+def test_save_writes_a_changed_cache_owner_only():
+    cache = msal.SerializableTokenCache()
+    cache.has_state_changed = True
+    auth._save(cache)
+    assert config.TOKEN.exists()
+    if os.name == "posix":
+        assert stat.S_IMODE(config.TOKEN.stat().st_mode) == 0o600
+
+
+def test_save_leaves_an_unchanged_cache_alone():
+    auth._save(msal.SerializableTokenCache())
+    assert not config.TOKEN.exists()
+
+
+def test_authz_raises_on_http_403(monkeypatch, http):
+    monkeypatch.setattr(auth, "token", lambda: {"access_token": "aad"})
+    http.post(auth.AUTHZ, status=403, body="not licensed")
+    with pytest.raises(CotillaError, match="authsvc -> HTTP 403 not licensed"):
+        auth.authz()
+
+
+def test_authz_carries_the_claims(monkeypatch, http):
+    monkeypatch.setattr(auth, "token", lambda: {"access_token": "aad", "id_token_claims": {"oid": "o"}})
+    http.post(auth.AUTHZ, json={"tokens": {"skypeToken": "s"}})
+    assert auth.authz() == {"tokens": {"skypeToken": "s"}, "_claims": {"oid": "o"}}
+    assert http.calls[0].request.headers["Authorization"] == "Bearer aad"
+
+
+def write_skype(**over):
+    config.STATE.mkdir(parents=True, exist_ok=True)
+    s = {"token": "cached", "expires": time.time() + 3600, "chat": "https://x", "nss": "", **over}
+    config.SKYPE.write_text(json.dumps({k: v for k, v in s.items() if v is not None}))
+
+
+AUTHZ_REPLY = {
+    "tokens": {"skypeToken": "fresh", "expiresIn": 86400},
+    "regionGtms": {
+        "chatService": "https://emea.ng.msg.teams.microsoft.com/",
+        "userIntelligenceService": "https://teams.microsoft.com/api/mt/part/emea-02/",
+    },
+    "_claims": {"oid": "o", "name": "Ada Example", "preferred_username": "ada@acme.example"},
+}
+
+
+@pytest.fixture
+def authz(monkeypatch):
+    calls: list[int] = []
+
+    def fake():
+        calls.append(1)
+        return AUTHZ_REPLY
+
+    monkeypatch.setattr(auth, "authz", fake)
+    return calls
+
+
+def test_skype_uses_a_fresh_cache(authz):
+    write_skype()
+    assert auth.skype()["token"] == "cached"
+    assert authz == []
+
+
+@pytest.mark.parametrize(
+    "cached",
+    [None, {"expires": time.time() + 60}, {"nss": None}],
+    ids=["no cache", "near expiry", "no nss"],
+)
+def test_skype_refreshes(authz, cached):
+    if cached is not None:
+        write_skype(**cached)
+    s = auth.skype()
+    assert authz == [1]
+    assert s["token"] == "fresh"
+    assert s["chat"] == "https://emea.ng.msg.teams.microsoft.com"
+    assert s["nss"] == "https://teams.microsoft.com/api/mt/part/emea-02"
+    assert (s["me"], s["name"], s["upn"]) == ("8:orgid:o", "Ada Example", "ada@acme.example")
+    assert s["expires"] > time.time() + 86000
+    assert json.loads(config.SKYPE.read_text()) == s
+    if os.name == "posix":
+        assert stat.S_IMODE(config.SKYPE.stat().st_mode) == 0o600
+
+
+def test_skype_falls_back_to_the_region(monkeypatch):
+    reply = {"tokens": {"skypeToken": "t"}, "region": "amer", "_claims": {}}
+    monkeypatch.setattr(auth, "authz", lambda: reply)
+    s = auth.skype()
+    assert s["chat"] == "https://amer.ng.msg.teams.microsoft.com"
+    assert (s["nss"], s["me"]) == ("", None)
+
+
+def test_login_drops_both_caches_and_returns_the_user(app, capsys):
+    write_skype()
+    config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    config.TOKEN.write_text("{}")
+    app.result = {"access_token": "aad", "id_token_claims": {"preferred_username": "ada@acme.example"}}
+    assert auth.login() == "ada@acme.example"
+    assert not config.SKYPE.exists()
+    assert not config.TOKEN.exists()
+    assert "enter ABCD" in capsys.readouterr().out
+    assert app.scopes == [[auth.SKYPE_SCOPE]]
+
+
+def test_login_reports_a_failed_flow(app):
+    app.flow = {"error": "invalid_client"}
+    with pytest.raises(CotillaError, match="device flow failed"):
+        auth.login()
+
+
+def test_login_reports_a_refused_login(app):
+    app.result = {"error": "authorization_declined", "error_description": "the user said no"}
+    with pytest.raises(CotillaError, match="login failed: authorization_declined: the user said no"):
+        auth.login()
