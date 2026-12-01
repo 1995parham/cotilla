@@ -93,8 +93,8 @@ def simplify_msg(m: dict, me: str | None) -> dict:
     reactions = reactions_of(props.get("emotions"), me)
     return {
         "id": m.get("id"),
-        "from": m.get("imdisplayname") or (m.get("from") or "").rsplit("/", 1)[-1],
-        "fromId": (m.get("from") or "").rsplit("/", 1)[-1],
+        "from": m.get("imdisplayname") or sender_mri(m),
+        "fromId": sender_mri(m),
         "mine": is_mine(m, me),
         "created": m.get("originalarrivaltime") or m.get("composetime"),
         "type": m.get("messagetype"),
@@ -172,23 +172,61 @@ def chatty(m: dict) -> bool:
     return (m.get("type") or "").startswith(("RichText", "Text")) and not m["deleted"]
 
 
-def summarise(conv: dict, me: str | None) -> dict:
+def sender_mri(m: dict) -> str:
+    """The MRI of a message's sender: the last part of its `from` URL."""
+    return (m.get("from") or "").rsplit("/", 1)[-1]
+
+
+def member_names(convs: list[dict], me: str | None) -> dict[str, str]:
+    """{MRI: display name} of the people who wrote the last message of a conversation, the user aside."""
+    names = {}
+    for conv in convs:
+        last = conv.get("lastMessage") or {}
+        if last.get("imdisplayname") and sender_mri(last) and not is_mine(last, me):
+            names[sender_mri(last)] = last["imdisplayname"]
+    return names
+
+
+def other_member(conv_id: str, me: str | None) -> str | None:
+    """The other person of a one-on-one, from its id `19:<oid>_<oid>@unq.gbl.spaces`."""
+    oids = conv_id.removeprefix("19:").removesuffix("@unq.gbl.spaces").split("_")
+    mine = (me or "").rsplit(":", 1)[-1]
+    others = [o for o in oids if o and o != mine]
+    return f"8:orgid:{others[0]}" if len(oids) == 2 and len(others) == 1 else None
+
+
+def title_of(conv: dict, me: str | None, names: dict[str, str]) -> str:
+    """A conversation's name, which never depends on who wrote last.
+
+    A topic wins. A one-on-one is named after the other member, as far as `names` knows them; an
+    untitled group or meeting is named after its kind, so a person's name never points at it.
+    """
     tp = conv.get("threadProperties") or {}
+    topic = tp.get("topic") or tp.get("spaceThreadTopic") or tp.get("topicThreadTopic")
+    if topic:
+        return topic
+    k = kind(conv)
+    if k == "oneOnOne":
+        other = other_member(conv["id"], me)
+        return names.get(other or "") or "1:1 (unknown)"
+    return conv["id"] if k == "channel" else f"untitled {k}"
+
+
+def summarise(conv: dict, me: str | None, names: dict[str, str] | None = None) -> dict:
+    """One conversation as a row; `names` ({MRI: name}, from `member_names`) names its one-on-ones."""
     last = conv.get("lastMessage") or {}
     props = conv.get("properties") or {}
     horizon = (props.get("consumptionhorizon") or "").split(";")
     read_ms = int(horizon[1]) if len(horizon) > 1 and horizon[1].isdigit() else 0
     last_ts = last.get("originalarrivaltime") or last.get("composetime")
     last_ms = int(datetime.fromisoformat(last_ts).timestamp() * 1000) if last_ts else 0
-    title = tp.get("topic") or tp.get("spaceThreadTopic") or tp.get("topicThreadTopic")
-    if not title and last and not is_mine(last, me):
-        title = last.get("imdisplayname")
     return {
         "id": conv["id"],
-        "title": title or conv["id"],
+        "title": title_of(conv, me, names if names is not None else member_names([conv], me)),
         "kind": kind(conv),
         "last": last_ts,
         "lastFrom": last.get("imdisplayname"),
+        "lastMine": bool(last) and is_mine(last, me),
         "lastText": text_of(last.get("content"), last.get("messagetype")),
         "unread": bool(last_ms and last_ms > read_ms and not is_mine(last, me)),
         "muted": props.get("alerts") == "false",

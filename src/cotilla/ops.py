@@ -17,6 +17,7 @@ from cotilla.text import (
     chatty,
     image_info,
     img_tag,
+    member_names,
     move_actions,
     mri_of,
     reaction_key,
@@ -36,7 +37,9 @@ NOTIFY = {
 
 
 def list_chats(t: Teams, limit: int = 300) -> list[dict]:
-    chats = [summarise(conv, t.sk.get("me")) for conv in t.conversations(limit)]
+    convs, me = t.conversations(limit), t.sk.get("me")
+    names = member_names(convs, me)
+    chats = [summarise(conv, me, names) for conv in convs]
     chats = [x for x in chats if x["kind"] != "system"]
     return sorted(chats, key=lambda x: x["last"] or "", reverse=True)
 
