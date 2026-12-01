@@ -1,8 +1,9 @@
 # cotilla
 
 [![CI](https://github.com/1995parham/cotilla/actions/workflows/ci.yml/badge.svg)](https://github.com/1995parham/cotilla/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/cotilla)](https://pypi.org/project/cotilla/)
-[![Python](https://img.shields.io/pypi/pyversions/cotilla)](https://pypi.org/project/cotilla/)
+[![zizmor](https://github.com/1995parham/cotilla/actions/workflows/zizmor.yml/badge.svg)](https://github.com/1995parham/cotilla/actions/workflows/zizmor.yml)
+[![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2F1995parham%2Fcotilla%2Fmain%2Fpyproject.toml)](pyproject.toml)
+[![MCP](https://img.shields.io/badge/MCP-server-blue)](#mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 <!-- mcp-name: io.github.1995parham/cotilla -->
@@ -14,26 +15,44 @@ Microsoft Graph refuses the token of the Teams desktop client, and many tenants 
 > [!warning]
 > cotilla is not made, endorsed or supported by Microsoft. It uses the private endpoints of the Teams client and signs in as that client, which can change without notice and may be against your organisation's rules. Use it on your own account only, and read the [Disclaimer](#disclaimer) first.
 
+## What it does
+
+- **Triage**: `catchup` shows what is new in each unread chat, `mentions` who mentioned you, `waiting` where someone else wrote last, and `calls` whether a call is going on now.
+- **Reading**: `chats`, `history`, `replies`, `get` and `search` read chats and channels, with Workflows alert cards as text and a Teams link on every message; `image` fetches the screenshots of a message.
+- **Writing as you**: `send` takes markdown, inline images, real @mentions and quoted replies; `broadcast` sends one message to a group of chats; `react`, `open-chat` and `picture` do the rest. Every write is a dry run until you confirm it.
+- **Keeping Teams in order**: `section` moves chats into sidebar sections, `notify` sets channel notifications, `read` marks chats read, and `show-channel` joins the channels the team list hides.
+- **An MCP server**: `cotilla mcp` serves all of it to an AI agent, with a read-only mode and an approval step before each write.
+
+## Contents
+
+- [Install](#install)
+- [Usage](#usage): [finding the right chat](#finding-the-right-chat), [reading](#reading), [triage](#triage), [keeping Teams in order](#keeping-teams-in-order), [sending](#reactions-images-and-new-chats), [broadcast](#broadcast)
+- [MCP](#mcp): [the tools](#the-tools), [connect a client](#connect-a-client)
+- [Safety model](#safety-model)
+- [Configuration](#configuration)
+- [Disclaimer](#disclaimer)
+- [Development](#development)
+
 ## Install
 
-cotilla is a Python package for Python 3.12 or later, and it installs a `cotilla` command (`python -m cotilla` works too). Run it without installing it, with [uv](https://docs.astral.sh/uv/):
+cotilla is a Python package for Python 3.12 or later, and it installs a `cotilla` command (`python -m cotilla` works too). It is not on PyPI yet, so install it from GitHub, with [uv](https://docs.astral.sh/uv/) or pipx; the `cotilla` command then stays on your `PATH`:
 
 ```bash
-uvx cotilla login                                 # device code; sign in at microsoft.com/devicelogin
-uvx cotilla chats --unread
+uv tool install git+https://github.com/1995parham/cotilla        # or: pipx install git+https://github.com/1995parham/cotilla
+uv tool upgrade cotilla                                           # later: the newest commit on main
+uvx --from git+https://github.com/1995parham/cotilla cotilla chats   # run it once without installing it
 ```
 
-Or install it once, and the `cotilla` command stays on your `PATH`:
+Then sign in once:
 
 ```bash
-uv tool install cotilla                           # or: pipx install cotilla
-pip install cotilla                               # into the active virtual environment
-uv tool install git+https://github.com/1995parham/cotilla   # the latest commit on main
+cotilla login                                     # device code; sign in at microsoft.com/devicelogin
+cotilla chats --unread
 ```
 
 `cotilla login` signs you in once with a device code, and every later command and the MCP server use that login until you run `cotilla logout`. To work on cotilla itself, clone it and run `uv run cotilla`; [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
-## Running
+## Usage
 
 ```bash
 cotilla login                                     # device code; sign in at microsoft.com/devicelogin
@@ -152,17 +171,29 @@ cotilla broadcast --group on-call --file handover.md --subject "On-call handover
 cotilla mcp
 ```
 
-serves twenty-three tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`, and with `COTILLA_EXPERIMENTAL=1` also `edit` and `delete`. Its instructions tell the agent to start with `catchup` or `mentions`. A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback.
+serves twenty-three tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`, and with `COTILLA_EXPERIMENTAL=1` also `edit` and `delete`. Its instructions tell the agent to start with `catchup` or `mentions`.
+
+### The tools
+
+Each tool does what the command of the same name does (`open_chat` is `open-chat`, `show_channel` is `show-channel`).
+
+| Kind | Tools | What they change |
+| --- | --- | --- |
+| Read | `whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups` | nothing; the only tools with `COTILLA_READONLY=1` |
+| Write as you | `send`, `broadcast`, `react`, `open_chat`, `picture`, `show_channel` | what other people see: each is a dry run until approved ([Safety model](#safety-model)) |
+| Your own settings | `read`, `section`, `notify` | your read marks, sidebar and notifications only |
+| Experimental | `edit`, `delete` | your own messages; only with `COTILLA_EXPERIMENTAL=1` |
+ A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback.
 
 ### Connect a client
 
-The server cannot show a device code, so sign in once in a terminal first, with `uvx cotilla login` (and the same `COTILLA_PROFILE` or `COTILLA_TOKEN` the server will have). Every client below then starts the server with `uvx cotilla mcp`, which fetches cotilla from PyPI the first time; with `uv tool install cotilla`, the command can be `cotilla` and the arguments `["mcp"]`.
+The server cannot show a device code, so [install](#install) cotilla and sign in once in a terminal first, with `cotilla login` (and the same `COTILLA_PROFILE` or `COTILLA_TOKEN` the server will have). Every client below then starts the server with `cotilla mcp`.
 
 Claude Code:
 
 ```bash
-claude mcp add cotilla -- uvx cotilla mcp
-claude mcp add cotilla-readonly -e COTILLA_READONLY=1 -- uvx cotilla mcp   # an agent that only reads
+claude mcp add cotilla -- cotilla mcp
+claude mcp add cotilla-readonly -e COTILLA_READONLY=1 -- cotilla mcp   # an agent that only reads
 ```
 
 Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json`) and most other clients take an `mcpServers` map:
@@ -171,8 +202,8 @@ Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json`) and m
 {
   "mcpServers": {
     "cotilla": {
-      "command": "uvx",
-      "args": ["cotilla", "mcp"],
+      "command": "cotilla",
+      "args": ["mcp"],
       "env": { "COTILLA_PROFILE": "work", "COTILLA_READONLY": "1" }
     }
   }
@@ -186,14 +217,14 @@ VS Code (`.vscode/mcp.json`) calls the map `servers` and names the transport:
   "servers": {
     "cotilla": {
       "type": "stdio",
-      "command": "uvx",
-      "args": ["cotilla", "mcp"]
+      "command": "cotilla",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-Leave out `env` to use the defaults; [Configuration](#configuration) lists every setting. For the [MCP Registry](https://registry.modelcontextprotocol.io), `server.json` describes cotilla as `io.github.1995parham/cotilla`.
+A client that does not find `cotilla` on its `PATH` (Claude Desktop starts with a short one) takes the full path that `which cotilla` prints as `command`. Leave out `env` to use the defaults; [Configuration](#configuration) lists every setting. For the [MCP Registry](https://registry.modelcontextprotocol.io), `server.json` describes cotilla as `io.github.1995parham/cotilla`.
 
 ## Safety model
 
