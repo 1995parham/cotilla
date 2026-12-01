@@ -1,0 +1,21 @@
+# gitleaks reads this file in CI and in the pre-commit hook.
+# It keeps the built-in rules and adds one: a Teams id is a UUID (a user's object id,
+# a tenant id, a chat or meeting id), so any UUID outside the allow-list fails the scan.
+title = "cotilla"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "uuid"
+description = "A UUID, such as a user object id or a tenant id, that is not an invented example"
+regex = '''(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b'''
+tags = ["identifier"]
+
+[[rules.allowlists]]
+description = "The invented ids of the tests and the docs, and Microsoft's public Teams client id"
+regexTarget = "secret"
+regexes = [
+    '''^00000000-0000-4000-8000-0000000000[0-9]{2}$''',
+    '''^1fec8e78-bce4-4aaf-ab1b-5451cc387264$''',
+]
