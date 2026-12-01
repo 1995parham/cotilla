@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from responses import matchers
 
-from cotilla import config
+from cotilla import client, config
+from cotilla.client import AMS
 from cotilla.errors import CotillaError
 
 CHAT = "https://emea.ng.msg.teams.microsoft.com"
@@ -153,3 +154,50 @@ def test_set_property_names_the_property(teams, http):
     http.put(url, match=[matchers.query_param_matcher({"name": "alerts"})])
     teams.set_property("19:alerts-prod@thread.v2", "alerts", "false")
     assert json.loads(http.calls[0].request.body) == {"alerts": "false"}
+
+
+@pytest.fixture
+def sleeps(monkeypatch):
+    waits: list[float] = []
+    monkeypatch.setattr(client.time, "sleep", waits.append)
+    return waits
+
+
+def ams_object(http):
+    http.post(f"{AMS}/", json={"id": "0-weu-d1-abc"})
+    http.put(f"{AMS}/0-weu-d1-abc/content/imgpsh")
+    return f"{AMS}/0-weu-d1-abc/views/imgo/status"
+
+
+def test_ams_upload_polls_until_the_view_is_ready(teams, http, sleeps):
+    status = ams_object(http)
+    http.get(status, json={"view_state": "processing"})
+    http.get(status, json={"view_state": "ready"})
+    url = teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
+    assert url == f"{AMS}/0-weu-d1-abc/views/imgo"
+    assert sleeps == [1]
+    create = http.calls[0].request
+    assert json.loads(create.body)["permissions"] == {"19:alerts-prod@thread.v2": ["read"]}
+    assert create.headers["Authorization"] == "skype_token skype-token"
+    assert create.headers["User-Agent"].endswith("/49")
+    assert http.calls[1].request.headers["Content-Type"] == "image/png"
+
+
+def test_ams_upload_times_out(teams, http, sleeps):
+    http.get(ams_object(http), json={"view_state": "processing"})
+    with pytest.raises(CotillaError, match="not ready after 30 s"):
+        teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
+    assert len(sleeps) == 30
+
+
+def test_ams_create_failure(teams, http):
+    http.post(f"{AMS}/", status=403, body="denied")
+    with pytest.raises(CotillaError, match="ams create pish/image -> HTTP 403 denied"):
+        teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
+
+
+def test_ams_upload_failure(teams, http):
+    http.post(f"{AMS}/", json={"id": "0-weu-d1-abc"})
+    http.put(f"{AMS}/0-weu-d1-abc/content/imgpsh", status=413)
+    with pytest.raises(CotillaError, match="ams upload 0-weu-d1-abc -> HTTP 413"):
+        teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
