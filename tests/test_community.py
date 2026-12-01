@@ -60,3 +60,12 @@ def test_the_pull_request_template_asks_for_tests_and_invented_ids():
     text = (GITHUB / "pull_request_template.md").read_text()
     for item in ("just check", "invented", "COTILLA_EXPERIMENTAL", "CHANGELOG.md", "Conventional Commits"):
         assert item in text, item
+
+
+def test_release_notes_group_by_label_and_keep_the_rest():
+    categories = load("release.yml")["changelog"]["categories"]
+    assert all(category["title"] and category["labels"] for category in categories)
+    assert categories[-1]["labels"] == ["*"], "the catch-all comes last, or it swallows the others"
+    labels = [label for category in categories for label in category["labels"]]
+    assert {"bug", "enhancement", "dependencies"} <= set(labels)
+    assert len(labels) == len(set(labels))

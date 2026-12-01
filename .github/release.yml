@@ -1,0 +1,20 @@
+---
+# The categories of `gh release create --generate-notes`, by the labels of the merged pull requests.
+changelog:
+    exclude:
+        labels: [duplicate, invalid, wontfix, skip-changelog]
+    categories:
+        - title: Breaking changes
+          labels: [breaking-change]
+        - title: Security
+          labels: [security]
+        - title: New features
+          labels: [enhancement]
+        - title: Bug fixes
+          labels: [bug]
+        - title: Documentation
+          labels: [documentation]
+        - title: Dependencies
+          labels: [dependencies]
+        - title: Other changes
+          labels: ["*"]
