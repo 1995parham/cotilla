@@ -35,9 +35,7 @@ def _app() -> tuple[msal.PublicClientApplication, msal.SerializableTokenCache]:
 
 def _save(cache: msal.SerializableTokenCache) -> None:
     if cache.has_state_changed:
-        config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
-        config.TOKEN.write_text(cache.serialize())
-        config.TOKEN.chmod(0o600)
+        config.write_private(config.TOKEN, cache.serialize())
 
 
 def token(scope: str = SKYPE_SCOPE) -> dict:
@@ -114,9 +112,7 @@ def skype() -> dict:
         "name": claims.get("name"),
         "upn": claims.get("preferred_username"),
     }
-    config.STATE.mkdir(parents=True, exist_ok=True)
-    config.SKYPE.write_text(json.dumps(s, indent=2) + "\n")
-    config.SKYPE.chmod(0o600)
+    config.write_private(config.SKYPE, json.dumps(s, indent=2) + "\n")
     return s
 
 

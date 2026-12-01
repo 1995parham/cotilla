@@ -151,6 +151,7 @@ def test_save_writes_a_changed_cache_owner_only():
     assert config.TOKEN.exists()
     if os.name == "posix":
         assert stat.S_IMODE(config.TOKEN.stat().st_mode) == 0o600
+        assert stat.S_IMODE(config.TOKEN.parent.stat().st_mode) == 0o700
 
 
 def test_save_leaves_an_unchanged_cache_alone():
@@ -224,6 +225,8 @@ def test_skype_refreshes(authz, cached):
     assert json.loads(config.SKYPE.read_text()) == s
     if os.name == "posix":
         assert stat.S_IMODE(config.SKYPE.stat().st_mode) == 0o600
+    if os.name == "posix" and cached is None:
+        assert stat.S_IMODE(config.SKYPE.parent.stat().st_mode) == 0o700
 
 
 def test_region_from_authz(monkeypatch):
