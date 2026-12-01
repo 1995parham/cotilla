@@ -76,7 +76,7 @@ cotilla broadcast --group on-call --file handover.md --subject "On-call handover
 cotilla mcp
 ```
 
-serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`. `send`, `broadcast`, `react` and `picture` are dry runs unless `yes` is true, and the server tells the agent to show the preview and wait for approval. For Claude Code:
+serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`. `send`, `broadcast`, `react` and `picture` are dry runs unless `yes` is true, and the server tells the agent to show the preview and wait for approval. A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback. For Claude Code:
 
 ```json
 {
@@ -115,7 +115,7 @@ just hooks    # install the pre-commit hooks (once per clone)
 
 `just` lists every recipe, and each one is a short `uv run` line in the `justfile`, so the same commands work without `just`.
 
-The code is the package `src/cotilla/`: `config` (paths and environment), `auth` (the MSAL login and the skype token), `client` (the `Teams` HTTP session), `text` (pure helpers for message text, summaries, reactions and images), `ops` (the operations the CLI and the MCP server share), `server` (the MCP tools) and `cli` (the `cotilla` command).
+The code is the package `src/cotilla/`: `errors` (`CotillaError` and the guard that turns a request with no answer into one), `config` (paths and environment), `auth` (the MSAL login and the skype token), `client` (the `Teams` HTTP session), `text` (pure helpers for message text, summaries, reactions and images), `ops` (the operations the CLI and the MCP server share), `server` (the MCP tools) and `cli` (the `cotilla` command).
 
 `ruff` lints with a wide rule set (pyflakes, bugbear, bandit, pylint, pytest style and more; `pyproject.toml` lists them) and formats, `ty` type-checks with warnings as errors, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering), the HTTP layer against faked chatsvc, AMS, CSA and NSS responses, the login with MSAL and authsvc faked, broadcast with a fake session, and the wiring of the CLI and the MCP tools, with no Teams account. Every test runs in a temporary home folder, and any HTTP request a test did not register fails, so no test can reach the network or the real token cache. `tests/conftest.py` has the `teams` fixture (a real session on a cached token) and `RecordingTeams` (a fake session that records every write). `--cov` measures branch coverage and fails below the floor set in `pyproject.toml`. The pre-commit hooks run ruff, keep `uv.lock` in step with `pyproject.toml`, refuse large files and private keys, and scan for secrets with gitleaks. cotilla needs Python 3.12 or later.
 
