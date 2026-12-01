@@ -97,10 +97,18 @@ def _uri(m: re.Match) -> str:
     return "" if card_texts(block) else media_text(uri_kind(block) or "media", block, [], [])
 
 
+# A mention span followed straight by another: Teams writes each word of a name as a span of its
+# own, so two people mentioned one after the other would otherwise read as one run of names.
+ADJACENT_MENTION = re.compile(
+    r'(?is)(<span\b[^>]*itemtype="[^"]*/Mention"[^>]*>.*?</span>)(?=<span\b[^>]*itemtype="[^"]*/Mention")'
+)
+
+
 def _untag(content: str) -> str:
     """Message HTML as text, its entities still escaped: emoji, images and quotes kept as text, a
-    table row as one line of cells, and a URIObject in it as a label."""
+    table row as one line of cells, a URIObject in it as a label, and adjacent mentions apart."""
     content = URI_BLOCK.sub(_uri, content)
+    content = ADJACENT_MENTION.sub(r"\1 ", content)
     content = BLOCK.sub(r"\1", content)
     content = ROW.sub(_row, content)
     content = REPLY.sub(_reply, content)

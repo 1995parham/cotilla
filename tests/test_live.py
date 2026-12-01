@@ -860,3 +860,29 @@ def test_unread_filters_before_the_limit(monkeypatch):
 def test_waiting_looks_past_system_conversations(monkeypatch):
     many_chats(monkeypatch, n=3)
     assert [x["title"] for x in ops.op_waiting()] == ["Ada Example", "group 2", "group 1", "group 0"]
+
+
+# mentions next to each other keep a space between them
+
+
+def mention(i: int, word: str) -> str:
+    return f'<span itemscope="" itemtype="http://schema.skype.com/Mention" itemid="{i}">{word}</span>'
+
+
+TWO_MENTIONS = (
+    f"<p>Your issue should be fixed {mention(0, 'Ada')}&nbsp;{mention(1, 'Lovelace')}"
+    f"{mention(2, 'Bo')}&nbsp;{mention(3, 'Roe')} and {mention(4, 'Cy')}.</p>"
+)
+
+
+def test_adjacent_mentions_are_kept_apart():
+    assert text.text_of(TWO_MENTIONS) == "Your issue should be fixed Ada Lovelace Bo Roe and Cy."
+
+
+def test_mentions_already_apart_get_no_second_space(monkeypatch):
+    spaced = f"<p>hi {mention(0, 'Ada')} {mention(1, 'Bo')}, {mention(2, 'Cy')}</p>"
+    assert text.text_of(spaced) == "hi Ada Bo, Cy"
+    use(monkeypatch, messages={GROUP: [raw("1", TWO_MENTIONS)]})
+    shown = ops.op_history(GROUP)["messages"][0]["text"]
+    assert "LovelaceBo" not in shown
+    assert "  " not in shown
