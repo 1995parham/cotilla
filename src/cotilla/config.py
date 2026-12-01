@@ -11,6 +11,7 @@ The short-lived skype token is cached under XDG_STATE_HOME. Other modules read t
 
 import json
 import os
+import tempfile
 from pathlib import Path
 
 from cotilla.errors import CotillaError
@@ -22,6 +23,27 @@ ALIASES = Path(os.environ.get("COTILLA_ALIASES", CONFIG / "aliases.json")).expan
 GROUPS = Path(os.environ.get("COTILLA_GROUPS", CONFIG / "groups.json")).expanduser()
 TENANT = os.environ.get("COTILLA_TENANT", "organizations")
 SKYPE = STATE / "skype.json"
+
+
+def write_private(path: Path, text: str) -> None:
+    """Replace `path` with `text` atomically, readable by the owner only.
+
+    The folder is created 0700 and the file never exists with a wider mode: the text goes to a
+    0600 temporary file in the same folder, is flushed to disk, then renamed onto the target. A
+    reader sees the old file or the new one, never a half-written one.
+    """
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def load_aliases() -> dict:
