@@ -88,6 +88,23 @@ def test_token_without_an_access_token_says_not_logged_in(app):
         auth.token()
 
 
+def test_token_reports_an_unreachable_authority():
+    # no fake app: MSAL's authority discovery meets the network guard
+    with pytest.raises(CotillaError, match=r"^MSAL login\.microsoftonline\.com: ConnectionError$"):
+        auth.token()
+
+
+def test_authz_reports_an_unreachable_authsvc(monkeypatch):
+    monkeypatch.setattr(auth, "token", lambda: {"access_token": "aad"})
+    with pytest.raises(CotillaError, match=r"^POST teams\.microsoft\.com: ConnectionError$"):
+        auth.authz()
+
+
+def test_login_reports_an_unreachable_authority():
+    with pytest.raises(CotillaError, match=r"^MSAL login\.microsoftonline\.com: ConnectionError$"):
+        auth.login()
+
+
 def test_token_fills_the_claims_from_the_account(app):
     app.accounts = [ACCOUNT]
     app.result = {"access_token": "aad"}

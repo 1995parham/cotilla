@@ -12,7 +12,7 @@ import msal
 import requests
 
 from cotilla import config
-from cotilla.errors import CotillaError
+from cotilla.errors import CotillaError, network
 
 CLIENT_ID = "1fec8e78-bce4-4aaf-ab1b-5451cc387264"  # Microsoft Teams desktop (public client)
 SKYPE_SCOPE = "https://api.spaces.skype.com/.default"
@@ -21,13 +21,15 @@ UIS_SCOPE = "https://uis.teams.microsoft.com/.default"
 AUTHZ = "https://teams.microsoft.com/api/authsvc/v1.0/authz"
 
 
+def _authority() -> str:
+    return f"https://login.microsoftonline.com/{config.TENANT}"
+
+
 def _app() -> tuple[msal.PublicClientApplication, msal.SerializableTokenCache]:
     cache = msal.SerializableTokenCache()
     if config.TOKEN.exists():
         cache.deserialize(config.TOKEN.read_text())
-    app = msal.PublicClientApplication(
-        CLIENT_ID, authority=f"https://login.microsoftonline.com/{config.TENANT}", token_cache=cache
-    )
+    app = msal.PublicClientApplication(CLIENT_ID, authority=_authority(), token_cache=cache)
     return app, cache
 
 
@@ -43,9 +45,10 @@ def token(scope: str = SKYPE_SCOPE) -> dict:
 
     A silent refresh does not always return id_token_claims, so they fall back to the cached account.
     """
-    app, cache = _app()
-    accounts = app.get_accounts()
-    result = app.acquire_token_silent([scope], account=accounts[0]) if accounts else None
+    with network("MSAL", _authority()):
+        app, cache = _app()
+        accounts = app.get_accounts()
+        result = app.acquire_token_silent([scope], account=accounts[0]) if accounts else None
     _save(cache)
     if not result or "access_token" not in result:
         raise CotillaError("not logged in, or the refresh token expired: run `cotilla login`")
@@ -74,7 +77,8 @@ def _cached_name(cache: msal.SerializableTokenCache, account: dict) -> str | Non
 
 def authz() -> dict:
     aad = token()
-    r = requests.post(AUTHZ, headers={"Authorization": f"Bearer {aad['access_token']}"}, json={}, timeout=60)
+    with network("POST", AUTHZ):
+        r = requests.post(AUTHZ, headers={"Authorization": f"Bearer {aad['access_token']}"}, json={}, timeout=60)
     if r.status_code >= 400:
         raise CotillaError(f"authsvc -> HTTP {r.status_code} {r.text[:300]}")
     return {**r.json(), "_claims": aad.get("id_token_claims") or {}}
@@ -109,12 +113,14 @@ def skype() -> dict:
 def login() -> str:
     config.TOKEN.unlink(missing_ok=True)
     config.SKYPE.unlink(missing_ok=True)
-    app, cache = _app()
-    flow = app.initiate_device_flow(scopes=[SKYPE_SCOPE])
+    with network("MSAL", _authority()):
+        app, cache = _app()
+        flow = app.initiate_device_flow(scopes=[SKYPE_SCOPE])
     if "user_code" not in flow:
         raise CotillaError(f"device flow failed: {json.dumps(flow)}")
     print(flow["message"], flush=True)  # noqa: T201 - the device code the user types in the browser
-    result = app.acquire_token_by_device_flow(flow)
+    with network("MSAL", _authority()):
+        result = app.acquire_token_by_device_flow(flow)
     _save(cache)
     if "access_token" not in result:
         raise CotillaError(f"login failed: {result.get('error')}: {result.get('error_description')}")
