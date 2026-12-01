@@ -106,13 +106,15 @@ The short-lived skype token is kept in `~/.local/state/cotilla/`. `.gitignore` b
 ## Development
 
 ```bash
-uv sync
-uv run ruff check .
-uv run ruff format --check .
-uv run ty check .
-uv run pytest --cov
+just sync     # install the package and the dev group from uv.lock
+just check    # what CI runs: ruff, the format check, ty, and the tests with coverage
+just fix      # mend what ruff can mend, then format
+just test -k broadcast   # the tests alone; arguments go to pytest
+just hooks    # install the pre-commit hooks (once per clone)
 ```
+
+`just` lists every recipe, and each one is a short `uv run` line in the `justfile`, so the same commands work without `just`.
 
 The code is the package `src/cotilla/`: `config` (paths and environment), `auth` (the MSAL login and the skype token), `client` (the `Teams` HTTP session), `text` (pure helpers for message text, summaries, reactions and images), `ops` (the operations the CLI and the MCP server share), `server` (the MCP tools) and `cli` (the `cotilla` command).
 
-`ruff` lints and formats, `ty` type-checks, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering), the HTTP layer against faked chatsvc, AMS, CSA and NSS responses, the login with MSAL and authsvc faked, broadcast with a fake session, and the wiring of the CLI and the MCP tools, with no Teams account. Every test runs in a temporary home folder, and any HTTP request a test did not register fails, so no test can reach the network or the real token cache. `tests/conftest.py` has the `teams` fixture (a real session on a cached token) and `RecordingTeams` (a fake session that records every write). `--cov` measures branch coverage and fails below the floor set in `pyproject.toml`. All four run in CI on every push and pull request. cotilla needs Python 3.12 or later.
+`ruff` lints with a wide rule set (pyflakes, bugbear, bandit, pylint, pytest style and more; `pyproject.toml` lists them) and formats, `ty` type-checks with warnings as errors, and `pytest` covers the pure helpers (message text, alert cards, chat summaries, the "waiting" filter, section moves and ordering), the HTTP layer against faked chatsvc, AMS, CSA and NSS responses, the login with MSAL and authsvc faked, broadcast with a fake session, and the wiring of the CLI and the MCP tools, with no Teams account. Every test runs in a temporary home folder, and any HTTP request a test did not register fails, so no test can reach the network or the real token cache. `tests/conftest.py` has the `teams` fixture (a real session on a cached token) and `RecordingTeams` (a fake session that records every write). `--cov` measures branch coverage and fails below the floor set in `pyproject.toml`. All four run in CI on every push and pull request. The pre-commit hooks run ruff, keep `uv.lock` in step with `pyproject.toml`, refuse large files and private keys, and scan for secrets with gitleaks. cotilla needs Python 3.12 or later.
