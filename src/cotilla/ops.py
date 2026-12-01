@@ -340,10 +340,21 @@ def op_send(
     return {"dryRun": False, **out}
 
 
-def find_message(t: Teams, conv: str, message: str, depth: int = 500) -> dict:
-    for m in t.messages(conv, depth, None):
+MESSAGE_DEPTH = 500  # how far back a message is looked for when it cannot be fetched by its id
+
+
+def find_message(t: Teams, conv: str, message: str, depth: int = MESSAGE_DEPTH) -> dict:
+    """One message of `conv` as a row: fetched by its id with COTILLA_EXPERIMENTAL, else (or when that
+    fails) found among the last `depth` messages."""
+    me = t.sk.get("me")
+    if config.EXPERIMENTAL:
+        try:
+            return simplify_msg(t.message(conv, message), me, conv)
+        except CotillaError:
+            pass  # the route is unproven: fall back to the scan
+    for m in islice(t.pages(conv, None), depth):
         if m.get("id") == message:
-            return simplify_msg(m, t.sk.get("me"))
+            return simplify_msg(m, me, conv)
     raise CotillaError(f"no message {message} among the last {depth} of {conv}")
 
 

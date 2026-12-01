@@ -168,6 +168,13 @@ class Teams:
         """The last `limit` messages of a conversation since `since`, oldest first; see `pages`."""
         return list(reversed(list(islice(self.pages(conv, since), limit))))
 
+    def message(self, conv: str, message: str) -> dict:
+        """One message by its id. Experimental: nobody has checked this route against a live account."""
+        m = self.call("GET", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}")
+        if m.get("id") != message:
+            raise CotillaError(f"chatsvc gave no message {message} in {conv}")
+        return m
+
     def send(self, conv: str, content: str, subject: str | None = None) -> dict:
         """Post to a chat, a channel (a new post) or a channel thread (`<channel>;messageid=<post>`)."""
         props = {"importance": "", **({"subject": subject} if subject else {})}

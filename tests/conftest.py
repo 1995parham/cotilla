@@ -10,6 +10,7 @@ import responses
 
 from cotilla import client, config, ops
 from cotilla.client import Teams
+from cotilla.errors import CotillaError
 
 CHAT = "https://emea.ng.msg.teams.microsoft.com"
 NSS = "https://teams.microsoft.com/api/mt/part/emea-02"
@@ -122,6 +123,7 @@ class RecordingTeams:
         self.region = "emea"
         self.calls: list[tuple] = []
         self.read_messages = 0  # how many messages pages() gave
+        self.fetched: list[tuple[str, str]] = []  # the messages message() was asked for
         self._conversations = conversations or []
         self._messages = messages or {}
         self._folders = folders or {"folderHierarchyVersion": 1, "conversationFolders": []}
@@ -140,6 +142,13 @@ class RecordingTeams:
         for m in reversed(self.messages(conv, len(self._messages.get(conv, [])), since)):
             self.read_messages += 1
             yield m
+
+    def message(self, conv: str, message: str) -> dict:
+        self.fetched.append((conv, message))
+        for m in self._messages.get(conv, []):
+            if m.get("id") == message:
+                return m
+        raise CotillaError(f"chatsvc GET … -> HTTP 404 no message {message}")
 
     def folders(self) -> dict:
         return self._folders
