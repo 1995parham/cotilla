@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import responses
 
-from cotilla import config, ops
+from cotilla import client, config, ops
 from cotilla.client import Teams
 
 CHAT = "https://emea.ng.msg.teams.microsoft.com"
@@ -52,6 +52,14 @@ def http():
     """
     with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
         yield mock
+
+
+@pytest.fixture(autouse=True)
+def sleeps(monkeypatch) -> list[float]:
+    """Record the waits of cotilla.client instead of sleeping: the AMS polling and the retries."""
+    waits: list[float] = []
+    monkeypatch.setattr(client.time, "sleep", waits.append)
+    return waits
 
 
 def skype_cache(**over: Any) -> dict:

@@ -64,6 +64,97 @@ def test_request_refuses_foreign_absolute_url(teams, http, url, host):
     assert len(http.calls) == 0
 
 
+# retries: a throttled or failing chat service is asked again; sleep is recorded by the `sleeps` fixture
+
+
+@pytest.fixture
+def no_jitter(monkeypatch):
+    monkeypatch.setattr(client.random, "uniform", lambda _a, _b: 0.5)
+
+
+def test_request_retries_429_with_retry_after(teams, http, sleeps):
+    http.get(CONVS, status=429, headers={"Retry-After": "7"})
+    http.get(CONVS, status=429, headers={"Retry-After": "120"})
+    http.get(CONVS, json={"conversations": []})
+    assert teams.call("GET", "/v1/users/ME/conversations") == {"conversations": []}
+    assert sleeps == [7.0, client.MAX_WAIT]
+    assert len(http.calls) == 3
+
+
+def test_retry_after_as_a_date(teams, http, sleeps, monkeypatch):
+    monkeypatch.setattr(client.time, "time", lambda: 1_700_000_000.0)
+    http.get(CONVS, status=503, headers={"Retry-After": "Tue, 14 Nov 2023 22:13:25 GMT"})
+    http.get(CONVS, json={})
+    teams.call("GET", "/v1/users/ME/conversations")
+    assert sleeps == [5.0]
+
+
+@pytest.mark.usefixtures("no_jitter")
+def test_request_backs_off_without_retry_after(teams, http, sleeps):
+    for _ in range(3):
+        http.get(CONVS, status=503, headers={"Retry-After": "soon"})
+    http.get(CONVS, json={})
+    teams.call("GET", "/v1/users/ME/conversations")
+    assert sleeps == [1.5, 2.5, 4.5]
+
+
+def test_request_gives_up_after_retries(teams, http, sleeps):
+    http.get(CONVS, status=429, body="slow down")
+    with pytest.raises(CotillaError, match=r"-> HTTP 429 slow down$"):
+        teams.call("GET", "/v1/users/ME/conversations")
+    assert len(http.calls) == 1 + client.THROTTLED
+    assert len(sleeps) == client.THROTTLED
+
+
+def test_a_post_is_retried_when_throttled(teams, http, sleeps):
+    http.post(f"{CHAT}/v1/threads", status=429, headers={"Retry-After": "1"})
+    http.post(f"{CHAT}/v1/threads", status=201, headers={"Location": f"{CHAT}/v1/threads/19:x@thread.v2"})
+    assert teams.create_chat("8:orgid:other") == "19:x@thread.v2"
+    assert sleeps == [1.0]
+
+
+@pytest.mark.usefixtures("no_jitter")
+def test_a_server_error_is_retried_once(teams, http, sleeps):
+    http.get(CONVS, status=500, body="oops")
+    with pytest.raises(CotillaError, match="HTTP 500 oops"):
+        teams.call("GET", "/v1/users/ME/conversations")
+    assert len(http.calls) == 2
+    assert sleeps == [1.5]
+
+
+def test_a_server_error_then_success(teams, http):
+    http.get(CONVS, status=502)
+    http.get(CONVS, json={"conversations": [{"id": "x"}]})
+    assert teams.call("GET", "/v1/users/ME/conversations") == {"conversations": [{"id": "x"}]}
+
+
+def test_a_timeout_is_retried_once(teams, http, sleeps):
+    http.get(CONVS, body=requests.Timeout("read timed out"))
+    http.get(CONVS, json={})
+    assert teams.call("GET", "/v1/users/ME/conversations") == {}
+    assert len(sleeps) == 1
+
+
+@pytest.mark.parametrize("failure", [requests.Timeout("read timed out"), 500], ids=["timeout", "500"])
+def test_a_post_is_not_repeated_after_a_timeout_or_a_server_error(teams, http, sleeps, failure):
+    if isinstance(failure, int):
+        http.post(MSGS, status=failure)
+    else:
+        http.post(MSGS, body=failure)
+    with pytest.raises(CotillaError):
+        teams.send("19:alerts-prod@thread.v2", "hi")
+    assert len(http.calls) == 1
+    assert sleeps == []
+
+
+def test_a_client_error_is_not_retried(teams, http, sleeps):
+    http.get(CONVS, status=404)
+    with pytest.raises(CotillaError, match="HTTP 404"):
+        teams.call("GET", "/v1/users/ME/conversations")
+    assert len(http.calls) == 1
+    assert sleeps == []
+
+
 def fixture(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text())
 
@@ -173,13 +264,6 @@ def test_set_property_names_the_property(teams, http):
     http.put(url, match=[matchers.query_param_matcher({"name": "alerts"})])
     teams.set_property("19:alerts-prod@thread.v2", "alerts", "false")
     assert json.loads(http.calls[0].request.body) == {"alerts": "false"}
-
-
-@pytest.fixture
-def sleeps(monkeypatch):
-    waits: list[float] = []
-    monkeypatch.setattr(client.time, "sleep", waits.append)
-    return waits
 
 
 def ams_object(http):

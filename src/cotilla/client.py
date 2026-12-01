@@ -3,6 +3,7 @@
 import json
 import random
 import time
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
@@ -11,6 +12,13 @@ import requests
 from cotilla import config
 from cotilla.auth import CSA_SCOPE, UIS_SCOPE, skype, token
 from cotilla.errors import CotillaError, network
+
+# How the chat service is retried: a throttled (429) or unavailable (503) answer up to THROTTLED times,
+# waiting what Retry-After asks for, at most MAX_WAIT seconds; any other 5xx or a timeout once, and
+# only for a method that is safe to repeat. A POST that timed out may have been delivered already.
+THROTTLED = 3
+MAX_WAIT = 30.0
+IDEMPOTENT = frozenset({"GET", "HEAD", "PUT", "DELETE", "OPTIONS"})
 
 CSA_Q = {"supportsAdditionalSystemGeneratedFolders": "true", "supportsSliceItems": "true"}
 
@@ -21,6 +29,26 @@ AMS_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0 Teams/25060.205.3499.6849/49"
 )
+
+
+def retry_after(r: requests.Response) -> float | None:
+    """The wait a Retry-After header asks for, in seconds or as a date, capped at MAX_WAIT."""
+    value = r.headers.get("Retry-After", "").strip()
+    if not value:
+        return None
+    try:
+        wait = float(value)
+    except ValueError:
+        try:
+            wait = parsedate_to_datetime(value).timestamp() - time.time()
+        except (TypeError, ValueError):
+            return None
+    return min(max(wait, 0.0), MAX_WAIT)
+
+
+def backoff(attempt: int) -> float:
+    """1, 2, 4 … seconds for attempt 0, 1, 2 …, with up to a second of jitter, capped at MAX_WAIT."""
+    return min(2.0**attempt + random.uniform(0, 1), MAX_WAIT)  # noqa: S311 - jitter, not a secret
 
 
 class Teams:
@@ -49,13 +77,32 @@ class Teams:
     def request(self, method: str, path: str, **kw: Any) -> requests.Response:
         url = self.url(path)
         with network(method, url):
-            r = self.s.request(method, url, timeout=60, **kw)
+            r = self._send(method, url, **kw)
         if r.status_code == 401:
             config.SKYPE.unlink(missing_ok=True)
             raise CotillaError("chatsvc -> HTTP 401: skype token rejected; cache dropped, try again")
         if r.status_code >= 400:
             raise CotillaError(f"chatsvc {method} {url} -> HTTP {r.status_code} {r.text[:300]}")
         return r
+
+    def _send(self, method: str, url: str, **kw: Any) -> requests.Response:
+        """One request, retried as THROTTLED, MAX_WAIT and IDEMPOTENT say."""
+        attempt = 0
+        while True:
+            try:
+                r = self.s.request(method, url, timeout=60, **kw)
+            except requests.Timeout:
+                if attempt or method not in IDEMPOTENT:
+                    raise
+                wait = None
+            else:
+                throttled = r.status_code in {429, 503} and attempt < THROTTLED
+                failed = r.status_code >= 500 and not attempt and method in IDEMPOTENT
+                if not (throttled or failed):
+                    return r
+                wait = retry_after(r)
+            time.sleep(backoff(attempt) if wait is None else wait)
+            attempt += 1
 
     def call(self, method: str, path: str, **kw: Any) -> dict:
         r = self.request(method, path, **kw)
