@@ -40,14 +40,18 @@ def test_one_to_one_named_after_other_member_even_when_mine_last():
     assert text.summarise(convs[0], ME, names)["title"] == "Ada Lovelace"
 
 
-def test_one_to_one_with_nobody_known_is_unknown():
-    assert text.summarise(conv(ONE_TO_ONE, last_from=ME, name="Me"), ME)["title"] == "1:1 (unknown)"
+def test_one_to_one_with_nobody_known_names_the_start_of_the_other_id():
+    assert text.summarise(conv(ONE_TO_ONE, last_from=ME, name="Me"), ME)["title"] == "1:1 with 00000000"
+
+
+def test_one_to_one_with_a_malformed_id_is_unknown():
+    assert text.summarise(conv("19:x@unq.gbl.spaces", last_from=ME, name="Me"), ME)["title"] == "1:1 (unknown)"
 
 
 def test_one_to_one_never_named_after_a_third_sender():
     # a malformed one-on-one whose last sender is not its other member keeps no name
     other = "8:orgid:00000000-0000-4000-8000-000000000003"
-    assert text.summarise(conv(ONE_TO_ONE, last_from=other, name="Eve"), ME)["title"] == "1:1 (unknown)"
+    assert text.summarise(conv(ONE_TO_ONE, last_from=other, name="Eve"), ME)["title"] == "1:1 with 00000000"
 
 
 def test_untitled_group_named_after_members_not_last_sender():

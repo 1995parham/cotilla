@@ -29,6 +29,9 @@ from cotilla.text import (
     message_link,
     move_actions,
     mri_of,
+    named,
+    names_in,
+    other_member,
     parse_link,
     reaction_key,
     reorder,
@@ -326,6 +329,7 @@ def op_search(query: str, days: int = 14, chats: int = 50, limit: int = 30, full
     q, me = query.casefold(), t.sk.get("me")
     kept: list[dict] = []
     skipped: list[dict] = []
+    seen: dict[str, str] = {}  # {MRI: name} of everyone whose message was read, to name the one-on-ones
     total, truncated = 0, False
     for x in list_chats(t, chats):
         if before(x["last"], start):
@@ -336,6 +340,7 @@ def op_search(query: str, days: int = 14, chats: int = 50, limit: int = 30, full
         found: list[dict] = []
         try:
             for m in islice(t.pages(x["id"], since), SEARCH_DEPTH):
+                seen |= names_in([m], me)
                 s = simplify_msg(m, me, x["id"])
                 if chatty(s) and q in (s["text"] or "").casefold():
                     found.append({"chat": x["title"], "chatId": x["id"], **s})
@@ -344,7 +349,7 @@ def op_search(query: str, days: int = 14, chats: int = 50, limit: int = 30, full
             continue
         total += len(found)
         kept += [h for _, h in newest(found, start)[:per_chat]]
-    hits = [h for _, h in newest(kept, start)[:limit]]
+    hits = [h | {"chat": named(h["chatId"], h["chat"], me, seen)} for _, h in newest(kept, start)[:limit]]
     return {
         "hits": hits if full else [compact_hit(h, query) for h in hits],
         "total": total,
@@ -398,7 +403,7 @@ def feed_row(raw: dict) -> dict | None:
         "chat": activity.get("sourceThreadTopic"),
         "chatId": chat,
         "id": message,
-        "from": activity.get("sourceUserImDisplayName") or raw.get("imdisplayname"),
+        "from": activity.get("sourceUserImDisplayName") or None,  # the item's own sender is the feed
         "created": activity.get("activityTimestamp") or raw.get("originalarrivaltime"),
         "text": snippet(clean(str(activity.get("messagePreview") or "")), ""),
         "link": message_link(chat, message, str(post) if post else None),
@@ -406,9 +411,15 @@ def feed_row(raw: dict) -> dict | None:
 
 
 def feed_mentions(t: Teams, since: str) -> list[dict]:
-    """The mentions, replies and reactions of the activity feed since `since`. Experimental."""
-    rows = (feed_row(raw) for raw in islice(t.pages(FEED, since), SEARCH_DEPTH))
-    return [r for r in rows if r]
+    """The mentions, replies and reactions of the activity feed since `since`. Experimental.
+
+    The feed names no one-on-one: in one, whoever mentioned, replied or reacted is the other member,
+    so a one-on-one takes the name of the person who acted in it.
+    """
+    me = t.sk.get("me")
+    rows = [r for r in (feed_row(raw) for raw in islice(t.pages(FEED, since), SEARCH_DEPTH)) if r]
+    names = {o: r["from"] for r in rows if r["from"] and (o := other_member(r["chatId"], me))}
+    return [r | {"chat": named(r["chatId"], r["chat"], me, names)} for r in rows]
 
 
 def scan_mentions(t: Teams, since: str, chats: int, skipped: list[dict]) -> list[dict]:
@@ -422,7 +433,8 @@ def scan_mentions(t: Teams, since: str, chats: int, skipped: list[dict]) -> list
             for raw in islice(t.pages(x["id"], since), SEARCH_DEPTH):
                 m = simplify_msg(raw, me, x["id"])
                 if m["mentionsMe"] and not m["mine"] and chatty(m):
-                    row = {"kind": "mention", "chat": x["title"], "chatId": x["id"]}
+                    row = {"kind": "mention", "chat": named(x["id"], x["title"], me, names_in([raw], me))}
+                    row |= {"chatId": x["id"]}
                     row |= {k: m[k] for k in ("id", "from", "created", "link")}
                     rows.append(row | {"text": snippet(m["text"], "")})
         except CotillaError as e:

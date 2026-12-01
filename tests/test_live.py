@@ -292,3 +292,77 @@ def test_the_scan_is_unchanged_and_lists_mentions(monkeypatch):
     assert r["source"] == "scan"
     assert [(m["kind"], m["chat"], m["id"]) for m in r["mentions"]] == [("mention", "ops", "5")]
     assert ops.op_mentions(kinds=("reaction",))["mentions"] == []
+
+
+# one-on-ones where the user wrote last: named from the data read, never by the raw id
+
+MY_OID = "00000000-0000-4000-8000-000000000099"
+MINE = f"8:orgid:{MY_OID}"
+BO = "8:orgid:00000000-0000-4000-8000-000000000013"
+OTHER = "19:00000000-0000-4000-8000-000000000013_00000000-0000-4000-8000-000000000099@unq.gbl.spaces"
+
+
+def recent(m: dict, minutes: int) -> dict:
+    return m | {"originalarrivaltime": utc(datetime.now(UTC) - timedelta(minutes=minutes))}
+
+
+def as_me(fake: RecordingTeams) -> RecordingTeams:
+    fake.sk["me"] = MINE
+    return fake
+
+
+def one_on_one(cid: str, last: dict) -> dict:
+    return {"id": cid, "threadProperties": {}, "lastMessage": last}
+
+
+def test_search_names_a_one_on_one_after_a_message_in_it(monkeypatch):
+    msgs = [recent(raw("1", "deploy done?", sender=ADA), 30), recent(raw("2", "deploy is done", sender=MINE), 20)]
+    as_me(use(monkeypatch, conversations=[one_on_one(ONE, msgs[-1])], messages={ONE: msgs}))
+    assert ops.list_chats(ops.Teams())[0]["title"] == "1:1 with 00000000"
+    assert {h["chat"] for h in ops.op_search("deploy")["hits"]} == {"Ada Example"}
+
+
+def test_search_names_a_one_on_one_after_a_message_in_another_chat(monkeypatch):
+    bo = recent(raw("1", "standup", sender=BO), 50) | {"imdisplayname": "Bo Example"}
+    group = {"id": GROUP, "threadProperties": {"topic": "ops"}, "lastMessage": recent(raw("2", "ok", sender=MINE), 40)}
+    mine = recent(raw("3", "standup notes", sender=MINE), 10)
+    convs = [one_on_one(OTHER, mine), group]
+    as_me(use(monkeypatch, conversations=convs, messages={OTHER: [mine], GROUP: [bo, group["lastMessage"]]}))
+    hits = ops.op_search("standup")["hits"]
+    assert sorted(h["chat"] for h in hits) == ["Bo Example", "ops"]
+
+
+def test_search_names_an_unknown_one_on_one_by_the_start_of_the_id(monkeypatch):
+    mine = recent(raw("1", "ping", sender=MINE), 10)
+    as_me(use(monkeypatch, conversations=[one_on_one(OTHER, mine)], messages={OTHER: [mine]}))
+    (hit,) = ops.op_search("ping")["hits"]
+    assert hit["chat"] == "1:1 with 00000000"
+    assert hit["chatId"] == OTHER
+
+
+def test_search_keeps_the_topic_of_a_one_on_one(monkeypatch):
+    msgs = [recent(raw("1", "ping", sender=ADA), 10)]
+    conv = one_on_one(ONE, msgs[0]) | {"threadProperties": {"topic": "Ada and me"}}
+    as_me(use(monkeypatch, conversations=[conv], messages={ONE: msgs}))
+    assert ops.op_search("ping")["hits"][0]["chat"] == "Ada and me"
+
+
+def test_mentions_from_the_feed_name_a_one_on_one_after_who_acted(teams, http, monkeypatch, capsys):
+    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+    monkeypatch.setattr(ops, "Teams", lambda: teams)
+    teams.sk["me"] = MINE
+    items = [activity("2", "reactionInChat", ONE, "Ada Example"), activity("1", "mention", OTHER, "")]
+    http.get(FEED, json={"messages": items, "_metadata": {}})
+    rows = ops.op_mentions(days=36500, kinds=ops.ACTIVITIES)["mentions"]
+    assert [(r["chat"], r["chatId"]) for r in rows] == [("Ada Example", ONE), ("1:1 with 00000000", OTHER)]
+    cli.main(["mentions", "--days", "36500", "--all"])
+    heads = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[")]
+    assert [line.split("  in ")[1].split("  #")[0] for line in heads] == ["Ada Example", "1:1 with 00000000"]
+
+
+def test_mentions_scan_names_a_one_on_one_after_the_sender(monkeypatch):
+    tagged = raw("1", "<p>Me look</p>", properties={"mentions": json.dumps([{"mri": MINE, "displayName": "Me"}])})
+    tagged = recent(tagged, 30)
+    mine = recent(raw("2", "looking", sender=MINE), 10)
+    as_me(use(monkeypatch, conversations=[one_on_one(ONE, mine)], messages={ONE: [tagged, mine]}))
+    assert [(m["chat"], m["chatId"]) for m in ops.op_mentions()["mentions"]] == [("Ada Example", ONE)]

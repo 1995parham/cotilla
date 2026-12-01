@@ -478,6 +478,34 @@ def other_member(conv_id: str, me: str | None) -> str | None:
     return f"8:orgid:{others[0]}" if len(oids) == 2 and len(others) == 1 else None
 
 
+def names_in(messages: list[dict], me: str | None) -> dict[str, str]:
+    """{MRI: display name} of the people other than the user who wrote any of `messages` (raw ones)."""
+    return {
+        sender_mri(m): m["imdisplayname"]
+        for m in messages
+        if m.get("imdisplayname") and sender_mri(m) and not is_mine(m, me)
+    }
+
+
+def one_on_one_title(conv_id: str, me: str | None, names: dict[str, str]) -> str:
+    """A one-on-one's name: the other member's name as far as `names` knows it, else "1:1 with" the
+    start of their object id, which tells two such chats apart without the whole conversation id."""
+    other = other_member(conv_id, me)
+    if other is None:
+        return "1:1 (unknown)"
+    return names.get(other) or f"1:1 with {other.removeprefix('8:orgid:')[:8]}"
+
+
+def named(conv_id: str, title: str | None, me: str | None, names: dict[str, str]) -> str | None:
+    """`title`, or, for a one-on-one that `title` does not name, the name `names` knows for it.
+
+    Search and mentions call it with the names their own reads saw, which `list_chats` did not.
+    """
+    if kind({"id": conv_id}) != "oneOnOne" or (title and title != one_on_one_title(conv_id, me, {})):
+        return title
+    return one_on_one_title(conv_id, me, names)
+
+
 def title_of(conv: dict, me: str | None, names: dict[str, str]) -> str:
     """A conversation's name, which never depends on who wrote last.
 
@@ -490,8 +518,7 @@ def title_of(conv: dict, me: str | None, names: dict[str, str]) -> str:
         return topic
     k = kind(conv)
     if k == "oneOnOne":
-        other = other_member(conv["id"], me)
-        return names.get(other or "") or "1:1 (unknown)"
+        return one_on_one_title(conv["id"], me, names)
     return conv["id"] if k == "channel" else f"untitled {k}"
 
 
