@@ -214,6 +214,27 @@ def kind_and_text(
     return k, text
 
 
+MENTION = re.compile(r'(?is)<span\b[^>]*itemtype="[^"]*/Mention"[^>]*>(.*?)</span>')
+
+
+def mentions_of(content: str, mentions: Any) -> list[dict]:
+    """[{name, mri, type}] of the @mentions of a message: from its `mentions` property (a list, or that
+    list as JSON), else from the Mention spans of its HTML, which name no MRI."""
+    if isinstance(mentions, str):
+        try:
+            mentions = json.loads(mentions)
+        except ValueError:
+            mentions = None
+    if isinstance(mentions, list) and mentions:
+        return [
+            {"name": x.get("displayName"), "mri": x.get("mri"), "type": x.get("mentionType") or "person"}
+            for x in mentions
+            if isinstance(x, dict)
+        ]
+    names = [html.unescape(_untag(n)) for n in MENTION.findall(content)]
+    return [{"name": n, "mri": None, "type": "person"} for n in names if n]
+
+
 def post_of(m: dict, conv: str | None = None) -> str | None:
     """The channel post a reply sits under: from its conversationLink, or from `conv` (`<id>;messageid=<post>`)."""
     for where in (m.get("conversationLink") or "", conv or ""):
@@ -243,6 +264,7 @@ def simplify_msg(m: dict, me: str | None, conv: str | None = None) -> dict:
     )
     deleted = bool(props.get("deletetime"))
     reactions = reactions_of(props.get("emotions"), me)
+    mentions = mentions_of(content, props.get("mentions"))
     return cleaned(
         {
             "id": m.get("id"),
@@ -260,6 +282,8 @@ def simplify_msg(m: dict, me: str | None, conv: str | None = None) -> dict:
             "deleted": deleted,
             "edited": bool(props.get("edittime")),
             "reactions": reactions,
+            "mentions": mentions,
+            "mentionsMe": bool(me) and any(x["mri"] == me for x in mentions),
             "link": link_of(m, conv),
         }
     )
