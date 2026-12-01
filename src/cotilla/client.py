@@ -17,9 +17,10 @@ from cotilla.auth import CSA_SCOPE, UIS_SCOPE, skype, token
 from cotilla.errors import CotillaError, network
 from cotilla.text import before, instant
 
-# How the chat service is retried: a throttled (429) or unavailable (503) answer up to THROTTLED times,
-# waiting what Retry-After asks for, at most MAX_WAIT seconds; any other 5xx or a timeout once, and
-# only for a method that is safe to repeat. A POST that timed out may have been delivered already.
+# How a request is retried, to the chat service and to CSA, NSS and AMS alike: a throttled (429) or
+# unavailable (503) answer up to THROTTLED times, waiting what Retry-After asks for, at most MAX_WAIT
+# seconds; any other 5xx or a timeout once, and only for a method that is safe to repeat. A POST that
+# timed out may have been delivered already.
 THROTTLED = 3
 MAX_WAIT = 30.0
 IDEMPOTENT = frozenset({"GET", "HEAD", "PUT", "DELETE", "OPTIONS"})
@@ -60,6 +61,8 @@ class Teams:
 
     def __init__(self) -> None:
         self.s = requests.Session()
+        # CSA, NSS and AMS each take their own credentials: their session never carries the skype header
+        self.plain = requests.Session()
         # Several threads may read through one session (see ops.each_chat). A throttled answer holds
         # all of them until `_resume`, a time.time(), so the pool slows down instead of retrying at once.
         self._gate = threading.Lock()
@@ -121,19 +124,21 @@ class Teams:
         if wait > 0:
             time.sleep(wait)
 
-    def _send(self, method: str, url: str, **kw: Any) -> requests.Response:
+    def _send(self, method: str, url: str, session: requests.Session | None = None, **kw: Any) -> requests.Response:
         """One request, retried as THROTTLED, MAX_WAIT and IDEMPOTENT say.
 
+        It goes through `session`, by default the chat service's, which carries the skype token.
         A throttled answer (429 or 503) holds the whole session for its wait, so the other threads
         reading through it wait too; another failure waits in its own thread only.
         """
         attempt, held = 0, False
+        kw.setdefault("timeout", 60)
         while True:
             if not held:
                 self._wait_turn()
             held = False
             try:
-                r = self.s.request(method, url, timeout=60, **kw)
+                r = (session or self.s).request(method, url, **kw)
             except requests.Timeout:
                 if attempt or method not in IDEMPOTENT:
                     raise
@@ -277,20 +282,26 @@ class Teams:
     def ams_upload(self, conv: str, data: bytes, ctype: str, kind: str, content: str, view: str) -> str:
         """Upload `data` readable by `conv`'s members; the URL of `view` once AMS has made it."""
         h = {"Authorization": f"skype_token {self.sk['token']}", "User-Agent": AMS_UA}
+        body = {"type": kind, "permissions": {conv: ["read"]}}
         with network("POST", AMS):
-            r = requests.post(AMS + "/", headers=h, json={"type": kind, "permissions": {conv: ["read"]}}, timeout=60)
+            r = self._send("POST", AMS + "/", self.plain, headers=h, json=body)
         if r.status_code >= 300:
             raise CotillaError(f"ams create {kind} -> HTTP {r.status_code} {r.text[:300]}")
         oid = r.json()["id"]
         with network("PUT", AMS):
-            r = requests.put(
-                f"{AMS}/{oid}/content/{content}", headers={**h, "Content-Type": ctype}, data=data, timeout=120
+            r = self._send(
+                "PUT",
+                f"{AMS}/{oid}/content/{content}",
+                self.plain,
+                headers={**h, "Content-Type": ctype},
+                data=data,
+                timeout=120,
             )
         if r.status_code >= 300:
             raise CotillaError(f"ams upload {oid} -> HTTP {r.status_code} {r.text[:300]}")
         for _ in range(30):
             with network("GET", AMS):
-                st = requests.get(f"{AMS}/{oid}/views/{view}/status", headers=h, timeout=30)
+                st = self._send("GET", f"{AMS}/{oid}/views/{view}/status", self.plain, headers=h, timeout=30)
             if st.ok and st.json().get("view_state") == "ready":
                 return f"{AMS}/{oid}/views/{view}"
             time.sleep(1)
@@ -302,8 +313,8 @@ class Teams:
         url = f"https://teams.microsoft.com/api/csa/{self.region}/api/{api}"
         h = {"Authorization": f"Bearer {token(CSA_SCOPE)['access_token']}", "Content-Type": "application/json"}
         with network(method, url):
-            r = requests.request(
-                method, url, params=CSA_Q, headers=h, data=None if body is None else json.dumps(body), timeout=60
+            r = self._send(
+                method, url, self.plain, params=CSA_Q, headers=h, data=None if body is None else json.dumps(body)
             )
         if r.status_code >= 300:
             try:
@@ -350,6 +361,6 @@ class Teams:
             "Content-Type": "application/json;charset=UTF-8",
         }
         with network("POST", url):
-            r = requests.post(url, params={"threadTenantId": tenant}, headers=h, data=json.dumps(body), timeout=60)
+            r = self._send("POST", url, self.plain, params={"threadTenantId": tenant}, headers=h, data=json.dumps(body))
         if r.status_code >= 300:
             raise CotillaError(f"nss {channel} -> HTTP {r.status_code} {r.text[:300]}")

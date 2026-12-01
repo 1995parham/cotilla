@@ -526,3 +526,40 @@ def test_the_skype_token_goes_only_to_the_chat_service_the_media_store_and_the_n
     services = {next((s for s in (CHAT, AMS, NSS, CSA) if url.startswith(s)), url) for url in carried}
     assert len(http.calls) == 6
     assert services == {CHAT, AMS, NSS}
+
+
+# CSA, NSS and AMS are retried as the chat service is
+
+
+@pytest.mark.usefixtures("scoped")
+def test_csa_is_retried_when_throttled(teams, http, sleeps):
+    url = f"{CSA}/v1/teams/users/me/conversationFolders"
+    http.get(url, status=429, headers={"Retry-After": "2"})
+    http.get(url, json={"conversationFolders": []})
+    assert teams.folders() == {"conversationFolders": []}
+    assert sleeps == [2.0]
+
+
+@pytest.mark.usefixtures("scoped")
+def test_nss_is_retried_when_unavailable(teams, http, sleeps):
+    http.post(NSS_CHANNEL, status=503, headers={"Retry-After": "1"})
+    http.post(NSS_CHANNEL)
+    teams.channel_notify("19:team@thread.tacv2", "19:general@thread.tacv2", "t", {})
+    assert len(http.calls) == 2
+    assert sleeps == [1.0]
+
+
+def test_ams_create_is_retried_when_throttled(teams, http, sleeps):
+    http.post(f"{AMS}/", status=429, headers={"Retry-After": "3"})
+    http.get(ams_object(http), json={"view_state": "ready"})
+    url = teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
+    assert url == f"{AMS}/0-weu-d1-abc/views/imgo"
+    assert sleeps[0] == 3.0  # then the next request waits out the same hold
+
+
+def test_ams_create_is_not_repeated_after_a_server_error(teams, http, sleeps):
+    http.post(f"{AMS}/", status=500, body="oops")
+    with pytest.raises(CotillaError, match="ams create pish/image -> HTTP 500 oops"):
+        teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
+    assert len(http.calls) == 1
+    assert sleeps == []
