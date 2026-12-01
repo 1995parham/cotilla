@@ -9,6 +9,7 @@ import json
 import re
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import markdown
 
@@ -483,3 +484,36 @@ def body_html(text: str, raw_html: bool = False) -> str:
 
 def thread_id(conv: str, thread: str | None) -> str:
     return f"{conv};messageid={thread}" if thread else conv
+
+
+LINK = "https://teams.microsoft.com/l/message/"
+CHAT_CONTEXT = quote(json.dumps({"contextType": "chat"}, separators=(",", ":")), safe="")
+
+
+def message_link(conv: str, message: str, parent: str | None = None) -> str:
+    """The Teams link that opens one message: in a channel, under its post `parent` (itself for a post)."""
+    base = f"{LINK}{quote(conv, safe='')}/{quote(message, safe='')}"
+    if conv.endswith("@thread.tacv2"):
+        return f"{base}?parentMessageId={quote(parent or message, safe='')}"
+    return f"{base}?context={CHAT_CONTEXT}"
+
+
+def parse_link(url: str) -> tuple[str, str, str | None]:
+    """(conversation id, message id, channel post id or None) of a Teams message link."""
+    parts = urlsplit(url.strip())
+    path = parts.path.removeprefix("/l/message/").split("/")
+    if (
+        parts.scheme != "https"
+        or parts.netloc != "teams.microsoft.com"
+        or not parts.path.startswith("/l/message/")
+        or len(path) != 2
+        or not all(path)
+    ):
+        raise CotillaError(f"not a Teams message link: {url!r}")
+    conv, message = unquote(path[0]), unquote(path[1])
+    parent = parse_qs(parts.query).get("parentMessageId", [None])[0]
+    return conv, message, parent if parent and parent != message else None
+
+
+def is_link(ref: str) -> bool:
+    return ref.strip().startswith(LINK)
