@@ -100,12 +100,15 @@ This repository holds **code only**. Configuration comes from the environment:
 
 | Variable | What | Default |
 | --- | --- | --- |
-| `COTILLA_TOKEN` | the MSAL token cache: a refresh token for the whole account | `~/.config/cotilla/token.json` |
+| `COTILLA_PROFILE` | a name for one account's login and caches, to run several side by side | none |
+| `COTILLA_TOKEN` | the MSAL token cache: a refresh token for the whole account | `~/.config/cotilla/token.json`, or `token-<profile>.json` with a profile |
 | `COTILLA_ALIASES` | short names for conversations | `~/.config/cotilla/aliases.json` |
 | `COTILLA_GROUPS` | named lists of chats for `broadcast` | `~/.config/cotilla/groups.json` |
 | `COTILLA_TENANT` | the tenant to sign in to | `organizations` |
 
-The short-lived skype token is kept in `~/.local/state/cotilla/`. `.gitignore` blocks `token.json`, `*.token.json`, `aliases.json`, `groups.json` and `skype.json`, so none of them can be committed by accident. Keep the token cache in a private store.
+The short-lived skype token is kept in `~/.local/state/cotilla/`, in a file of its own for each login: `skype-<profile>.json` with a profile, otherwise `skype-<hash>.json` named by a hash of the token cache's path. Two MCP servers signed in to different accounts, for example `COTILLA_PROFILE=work` and `COTILLA_PROFILE=home`, therefore never overwrite each other's token. Aliases and groups are shared by every profile unless `COTILLA_ALIASES` and `COTILLA_GROUPS` say otherwise. `cotilla logout` removes the current login's caches and the single `skype.json` that older versions kept.
+
+The token cache, the skype token and the aliases are written owner-only (0600, in a 0700 folder when cotilla creates it) and replaced atomically, so a crash or a parallel call never leaves a half-written file, and the threads of one MCP server take turns to refresh them. `cotilla login` keeps the current login until the new one has succeeded, so a code that expires or a sign-in that fails leaves you logged in as before. A skype token cache that cannot be read is fetched again, and a token cache that cannot be read asks for `cotilla login`. `.gitignore` blocks `token.json`, `token-*.json`, `*.token.json`, `aliases.json`, `groups.json`, `skype.json` and `skype-*.json`, so none of them can be committed by accident. Keep the token cache in a private store.
 
 ## Development
 
