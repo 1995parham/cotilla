@@ -42,7 +42,7 @@ requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-source-include = ["tests/**"]
+source-include = ["server.json", "tests/**"]
 
 [dependency-groups]
 dev = [

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.1995parham/cotilla",
+  "title": "cotilla",
+  "description": "Your Microsoft Teams chats, read, triaged and answered as your own account (unofficial)",
+  "repository": {
+    "url": "https://github.com/1995parham/cotilla",
+    "source": "github",
+    "id": "1467822370"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "cotilla",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "COTILLA_PROFILE",
+          "description": "A name for one account's login and caches, to run several accounts side by side"
+        },
+        {
+          "name": "COTILLA_TOKEN",
+          "description": "The MSAL token cache, a refresh token for the whole account (default ~/.config/cotilla/token.json)",
+          "format": "filepath"
+        },
+        {
+          "name": "COTILLA_TENANT",
+          "description": "The tenant id or domain to sign in to",
+          "default": "organizations"
+        },
+        {
+          "name": "COTILLA_ALIASES",
+          "description": "A JSON file of short names for chats (default ~/.config/cotilla/aliases.json)",
+          "format": "filepath"
+        },
+        {
+          "name": "COTILLA_GROUPS",
+          "description": "A JSON file of named lists of chats for broadcast (default ~/.config/cotilla/groups.json)",
+          "format": "filepath"
+        },
+        {
+          "name": "COTILLA_READONLY",
+          "description": "Serve only the tools that read, for an agent that should never write",
+          "format": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "COTILLA_UPLOAD_DIR",
+          "description": "The only folder images may be sent from; when unset, no images are sent over MCP",
+          "format": "filepath"
+        },
+        {
+          "name": "COTILLA_EXPERIMENTAL",
+          "description": "Turn on the routes nobody has checked against a live account yet",
+          "format": "boolean",
+          "default": "false"
+        }
+      ]
+    }
+  ]
+}
