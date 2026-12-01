@@ -19,6 +19,8 @@ from cotilla.ops import (
     op_catchup,
     op_channels,
     op_chats,
+    op_delete,
+    op_edit,
     op_get,
     op_groups,
     op_history,
@@ -387,6 +389,39 @@ def _add_writes(server: "MCPServer") -> None:
         return await _off_loop(op_show_channel, chats, True, confirm=token)
 
 
+def _add_experimental_writes(server: "MCPServer") -> None:
+    """Edit and delete, on routes nobody has checked live: served only with COTILLA_EXPERIMENTAL."""
+    from mcp.server.mcpserver import Context  # noqa: PLC0415 - imported only when the server runs
+    from mcp.types import ToolAnnotations  # noqa: PLC0415 - imported only when the server runs
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True))
+    @_surface_async
+    async def edit(
+        chat: str, message: str, text: str, ctx: Context, yes: bool = False, confirm: str | None = None
+    ) -> dict:
+        """Replace the text of one of the user's own messages (id from history) with markdown.
+        Experimental. Everyone in the chat sees the change: a dry run unless yes is true; show the old
+        and the new text, and pass the preview's `confirm` back with yes once the user agrees."""
+        r = await _off_loop(op_edit, chat, message, text, False)
+        if not yes:
+            return r
+        question = f"Edit your message in {_shown(r['title'], r['chat'])}?\n\nWas: {r['was']}\n\nNow: {text}"
+        token = await _approve(ctx, question, r, confirm)
+        return await _off_loop(op_edit, chat, message, text, True, confirm=token)
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True))
+    @_surface_async
+    async def delete(chat: str, message: str, ctx: Context, yes: bool = False, confirm: str | None = None) -> dict:
+        """Delete one of the user's own messages (id from history). Experimental, and it cannot be undone
+        here: a dry run unless yes is true; pass the preview's `confirm` back with yes once the user agrees."""
+        r = await _off_loop(op_delete, chat, message, False)
+        if not yes:
+            return r
+        question = f"Delete your message in {_shown(r['title'], r['chat'])}?\n\n{r['text']}"
+        token = await _approve(ctx, question, r, confirm)
+        return await _off_loop(op_delete, chat, message, True, confirm=token)
+
+
 def _add_settings(server: "MCPServer") -> None:
     """The tools that change only the user's own read marks, sidebar and notifications."""
     from mcp.types import ToolAnnotations  # noqa: PLC0415 - imported only when the server runs
@@ -419,7 +454,8 @@ def _add_settings(server: "MCPServer") -> None:
 
 
 def build_server() -> "MCPServer":
-    """The MCP server; with COTILLA_READONLY, only its read tools."""
+    """The MCP server; with COTILLA_READONLY, only its read tools, and edit and delete only with
+    COTILLA_EXPERIMENTAL."""
     from mcp.server.mcpserver import MCPServer  # noqa: PLC0415 - imported only when the server runs
 
     instructions = INSTRUCTIONS + (READONLY_NOTE if config.READONLY else "")
@@ -428,4 +464,6 @@ def build_server() -> "MCPServer":
     if not config.READONLY:
         _add_writes(server)
         _add_settings(server)
+        if config.EXPERIMENTAL:
+            _add_experimental_writes(server)
     return server

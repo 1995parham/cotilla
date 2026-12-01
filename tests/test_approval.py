@@ -222,3 +222,71 @@ def test_images_are_off_without_an_upload_dir(tmp_path):
     result = call("send", {"chat": "alerts-prod", "text": "hi", "images": [str(image)]})
     assert result.is_error
     assert "set COTILLA_UPLOAD_DIR" in text(result)
+
+
+MINE = {**MESSAGE, "id": "2", "from": MESSAGE["from"].replace("8:orgid:ada", "8:orgid:me"), "content": "teh disk"}
+
+
+@pytest.fixture
+def mine(chats, monkeypatch):
+    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+    chats._messages = {PROD: [MESSAGE, MINE]}
+    return chats
+
+
+def tool_names() -> set[str]:
+    return {t.name for t in asyncio.run(server.build_server().list_tools())}
+
+
+def test_edit_and_delete_are_served_only_with_the_experimental_flag(monkeypatch):
+    assert not {"edit", "delete"} & tool_names()
+    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+    assert {"edit", "delete"} <= tool_names()
+    monkeypatch.setattr(config, "READONLY", True)
+    assert not {"edit", "delete"} & tool_names()
+
+
+@pytest.mark.usefixtures("mine")
+def test_edit_and_delete_are_marked_destructive():
+    tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
+    for name in ("edit", "delete"):
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.destructive_hint is True
+        assert tools[name].input_schema["properties"]["yes"]["default"] is False
+
+
+def test_edit_asks_before_it_acts(mine):
+    answers = Answers("accept")
+    arguments = {"chat": "alerts-prod", "message": "2", "text": "the disk", "yes": True}
+    result = call("edit", arguments, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == [f"Edit your message in alerts-prod ({PROD})?\n\nWas: teh disk\n\nNow: the disk"]
+    assert mine.calls == [("edit", PROD, "2", "<p>the disk</p>")]
+
+
+def test_delete_needs_the_preview_token(mine):
+    result = call("delete", {"chat": "alerts-prod", "message": "2"})
+    assert not result.is_error, text(result)
+    token = json.loads(text(result))["confirm"]
+    refused = call("delete", {"chat": "alerts-prod", "message": "2", "yes": True})
+    assert "yes needs `confirm`" in text(refused)
+    assert mine.calls == []
+    done = call("delete", {"chat": "alerts-prod", "message": "2", "yes": True, "confirm": token})
+    assert not done.is_error, text(done)
+    assert mine.calls == [("delete", PROD, "2")]
+
+
+def test_delete_asks_before_it_acts(mine):
+    answers = Answers("decline")
+    result = call("delete", {"chat": "alerts-prod", "message": "2", "yes": True}, answers, mode="legacy")
+    assert result.is_error
+    assert answers.questions == [f"Delete your message in alerts-prod ({PROD})?\n\nteh disk"]
+    assert mine.calls == []
+
+
+@pytest.mark.usefixtures("mine")
+def test_edit_refuses_someone_elses_message_over_mcp():
+    result = call("edit", {"chat": "alerts-prod", "message": "1", "text": "x"})
+    assert result.is_error
+    assert "only your own messages" in text(result)
