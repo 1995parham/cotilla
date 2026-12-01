@@ -238,12 +238,70 @@ def ams_images(content: str | None) -> list[str]:
     return [html.unescape(attr(t, "src")) for t in tags if "/AMSImage" in attr(t, "itemtype") and attr(t, "src")]
 
 
+def xml_field(content: str, name: str) -> str | None:
+    """The text of the first <name> element of `content`, unescaped and stripped; None when empty or missing."""
+    m = re.search(rf"(?is)<{name}\b[^>]*>(.*?)</{name}>", content)
+    value = html.unescape(m.group(1)).strip() if m else ""
+    return value or None
+
+
+CALL_TIME = "%m/%d/%Y %H:%M:%S"  # how an Event/Call message writes a time, in UTC: 10/27/2026 13:21:56
+CALL_PART = re.compile(r"(?is)<part\b([^>]*)>(.*?)</part>")
+
+
+def call_time(value: str | None) -> str | None:
+    """A call message's time (UTC) as the chat service writes times; None for the 01/01/0001 placeholder."""
+    try:
+        at = datetime.strptime(value or "", CALL_TIME).replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return None if at.year == 1 else utc(at)
+
+
+def call_ended(content: str) -> bool:
+    """Whether an Event/Call message says its call ended: by its callEventType, else by an <ended/>."""
+    event = xml_field(content, "callEventType")
+    if event:
+        return event.casefold() == "callended"
+    return "<ended" in content or 'type="ended"' in content
+
+
+def call_info(content: str) -> dict:
+    """What an Event/Call message says of its call.
+
+    {callId, ended, startedAt, organizer, meetingType, seconds, participants}: `startedAt` is the
+    conversationStartTime (UTC, None when missing or the placeholder), `seconds` the longest
+    <duration> (None at a start), and `participants` the display names in its <partlist>, empty at
+    a start.
+    """
+    secs = [float(d) for d in re.findall(r"<duration>([\d.]+)</duration>", content)]
+    return {
+        "callId": xml_field(content, "callId"),
+        "ended": call_ended(content),
+        "startedAt": call_time(xml_field(content, "conversationStartTime")),
+        "organizer": xml_field(content, "organizerUpn"),
+        "meetingType": xml_field(content, "meetingType"),
+        "seconds": max(secs) if secs else None,
+        "participants": [n for _, part in CALL_PART.findall(content) if (n := xml_field(part, "displayName"))],
+    }
+
+
+def call_names(content: str, me: str | None) -> dict[str, str]:
+    """{MRI: display name} of the participants an Event/Call message lists, the user aside."""
+    names = {}
+    for attrs, part in CALL_PART.findall(content):
+        mri, name = html.unescape(attr(attrs, "identity")), xml_field(part, "displayName")
+        if mri and name and mri != me:
+            names[mri] = name
+    return names
+
+
 def call_text(content: str) -> str:
     """ "[call ended, N min]" from an Event/Call message, or "[call started]"."""
-    if "<ended" not in content and 'type="ended"' not in content:
+    info = call_info(content)
+    if not info["ended"]:
         return "[call started]"
-    secs = [float(d) for d in re.findall(r"<duration>([\d.]+)</duration>", content)]
-    return f"[call ended, {round(max(secs, default=0) / 60)} min]"
+    return f"[call ended, {round((info['seconds'] or 0) / 60)} min]"
 
 
 def media_text(k: str, content: str, card: list[str], files: list) -> str:
