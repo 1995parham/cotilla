@@ -20,6 +20,7 @@ from cotilla.ops import (
     op_broadcast,
     op_channels,
     op_chats,
+    op_get,
     op_groups,
     op_history,
     op_notify,
@@ -110,6 +111,11 @@ def _history(args: argparse.Namespace) -> None:
         args.json,
         print_messages,
     )
+
+
+def _get(args: argparse.Namespace) -> None:
+    r = op_get(args.chat, args.message, args.context)
+    emit(r, args.json, lambda o: print_messages({"messages": [*o["before"], o["message"], *o["after"]]}))
 
 
 def print_search(found: dict) -> None:
@@ -228,6 +234,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "chats": _chats,
     "waiting": _waiting,
     "history": _history,
+    "get": _get,
     "search": _search,
     "sections": _sections,
     "channels": _channels,
@@ -280,6 +287,10 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--deleted", action="store_true", help="also show deleted messages, as [deleted]")
     s.add_argument("--compact", action="store_true", help="keep only id, from, created, kind, text, files, reactions")
     s.add_argument("--max-chars", type=int, help="cut each message's text to this many characters")
+    s = reads("get", "one message by its id or its Teams link, with context")
+    s.add_argument("--chat", required=True, help="id, alias, title substring, or a message link")
+    s.add_argument("--message", help="message id, as history prints it after # (not needed with a link)")
+    s.add_argument("--context", type=int, default=0, help="messages to show on each side (at most 50)")
     s = reads("search", "substring search over recently active conversations")
     s.add_argument("--query", required=True)
     s.add_argument("--days", type=int, default=14)

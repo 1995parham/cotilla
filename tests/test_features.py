@@ -6,6 +6,7 @@ from conftest import CHAT, ME, RecordingTeams
 
 from cotilla import ops
 from cotilla.errors import CotillaError
+from cotilla.text import message_link
 
 PROD = "19:alerts-prod@thread.v2"
 MSGS = f"{CHAT}/v1/users/ME/conversations/19%3Aalerts-prod%40thread.v2/messages"
@@ -80,3 +81,67 @@ def test_react_fetches_its_message_by_id(monkeypatch):
     r = ops.op_react(PROD, "5")
     assert r["text"] == "disk full"
     assert fake.fetched == [(PROD, "5")]
+
+
+# get
+
+
+def thread(n: int) -> list[dict]:
+    """n messages of Ada, ids "1" (oldest) to str(n), a minute apart."""
+    return [raw(str(i), f"message {i}", at=f"2026-11-22T10:{i:02d}:00.000Z") for i in range(1, n + 1)]
+
+
+def test_get_one_message_by_chat_and_id(monkeypatch):
+    use(monkeypatch, messages={PROD: thread(3)})
+    r = ops.op_get(PROD, "2")
+    assert r == {"id": PROD, "message": r["message"], "before": [], "after": []}
+    assert r["message"]["text"] == "message 2"
+
+
+def test_get_takes_a_link(monkeypatch):
+    use(monkeypatch, messages={PROD: thread(3)})
+    r = ops.op_get(message_link(PROD, "2"))
+    assert r["id"] == PROD
+    assert r["message"]["id"] == "2"
+
+
+def test_get_a_context_window(monkeypatch):
+    msgs = thread(9)
+    msgs.insert(3, {**raw("x"), "messagetype": "ThreadActivity/AddMember"})  # an event does not count
+    use(monkeypatch, messages={PROD: msgs})
+    r = ops.op_get(PROD, "5", context=2)
+    assert [m["id"] for m in r["before"]] == ["3", "4"]
+    assert r["message"]["id"] == "5"
+    assert [m["id"] for m in r["after"]] == ["6", "7"]
+
+
+def test_get_a_context_window_at_the_ends(monkeypatch):
+    use(monkeypatch, messages={PROD: thread(3)})
+    assert [m["id"] for m in ops.op_get(PROD, "1", context=5)["after"]] == ["2", "3"]
+    assert ops.op_get(PROD, "1", context=5)["before"] == []
+    assert [m["id"] for m in ops.op_get(PROD, "3", context=5)["before"]] == ["1", "2"]
+
+
+def test_get_reads_a_replys_context_in_its_thread(monkeypatch):
+    channel = "19:general@thread.tacv2"
+    fake = use(monkeypatch, messages={f"{channel};messageid=1": thread(3)})
+    r = ops.op_get(message_link(channel, "2", parent="1"), context=1)
+    assert [m["id"] for m in (*r["before"], r["message"], *r["after"])] == ["1", "2", "3"]
+    assert fake.read_messages == 3
+
+
+def test_get_names_a_missing_message(monkeypatch):
+    use(monkeypatch, messages={PROD: thread(2)})
+    with pytest.raises(CotillaError, match="no message 9 among the last 500"):
+        ops.op_get(PROD, "9", context=1)
+
+
+@pytest.mark.parametrize("context", [-1, 51])
+def test_get_bounds_the_context(context):
+    with pytest.raises(CotillaError, match="context must be between 0 and 50"):
+        ops.op_get(PROD, "1", context)
+
+
+def test_get_needs_a_message_id_or_a_link():
+    with pytest.raises(CotillaError, match="give a message id"):
+        ops.op_get(PROD)

@@ -26,6 +26,7 @@ MINIMAL = {
     "waiting": [],
     "history": ["--chat", "x"],
     "search": ["--query", "x"],
+    "get": ["--chat", "x", "--message", "1"],
     "sections": [],
     "channels": [],
     "send": ["--chat", "x", "--text", "hi"],
@@ -40,7 +41,7 @@ MINIMAL = {
     "open-chat": ["--user", "x"],
     "picture": ["--chat", "x", "--file", "a.png"],
 }
-READS = ["whoami", "chats", "waiting", "history", "search", "sections", "channels", "groups"]
+READS = ["whoami", "chats", "waiting", "history", "get", "search", "sections", "channels", "groups"]
 
 
 @pytest.mark.parametrize("cmd", sorted(MINIMAL))
@@ -79,6 +80,7 @@ def test_mcp_tools():
         "chats",
         "waiting",
         "history",
+        "get",
         "search",
         "sections",
         "channels",

@@ -298,3 +298,14 @@ def test_mcp_serves_over_stdio(monkeypatch):
     monkeypatch.setattr(cli, "build_server", Server)
     cli.main(["mcp"])
     assert transports == ["stdio"]
+
+
+def test_get_prints_the_message_between_its_neighbours(monkeypatch, capsys):
+    before, after = {**MESSAGE, "id": "0", "edited": False}, {**MESSAGE, "id": "2", "edited": False}
+    got = {"id": CHAT["id"], "message": MESSAGE, "before": [before], "after": [after]}
+    text = out(monkeypatch, capsys, ["get", "--chat", "alerts-prod", "--message", "1", "--context", "1"], get=got)
+    assert [line for line in text.splitlines() if line.startswith("[")] == [
+        "[2026-10-01 09:30] Ada Example  #0",
+        "[2026-10-01 09:30] Ada Example (edited)  #1",
+        "[2026-10-01 09:30] Ada Example  #2",
+    ]

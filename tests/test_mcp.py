@@ -110,6 +110,7 @@ TOOL_CALLS = {
         {"chat": "alerts-prod", "since": "2026-10-01", "limit": 5},
         ("alerts-prod", "2026-10-01", 5, None, False, False, None),
     ),
+    "get": ({"chat": "alerts-prod", "message": "5", "context": 2}, ("alerts-prod", "5", 2)),
     "search": ({"query": "disk", "limit": 10, "full": True}, ("disk", 14, 50, 10, True)),
     "sections": ({"with_chats": True}, (None, True)),
     "channels": ({"team": "Acme"}, ("Acme",)),
@@ -130,7 +131,18 @@ RETURNS = {
     "read": {"read": [], "skipped": []},
     **{
         key: {}
-        for key in ("whoami", "history", "send", "react", "open_chat", "picture", "broadcast", "groups", "show_channel")
+        for key in (
+            "whoami",
+            "get",
+            "history",
+            "send",
+            "react",
+            "open_chat",
+            "picture",
+            "broadcast",
+            "groups",
+            "show_channel",
+        )
     },
 }
 
@@ -165,6 +177,7 @@ def test_readonly_registers_no_write_tools(monkeypatch):
         "chats",
         "waiting",
         "history",
+        "get",
         "search",
         "sections",
         "channels",
@@ -177,7 +190,7 @@ def test_readonly_registers_no_write_tools(monkeypatch):
 def test_every_tool_left_out_of_readonly_is_marked_as_a_write():
     tools = asyncio.run(server.build_server().list_tools())
     reads = {t.name for t in tools if t.annotations and t.annotations.read_only_hint}
-    assert reads == {"whoami", "chats", "waiting", "history", "search", "sections", "channels", "groups"}
+    assert reads == {"whoami", "chats", "waiting", "history", "get", "search", "sections", "channels", "groups"}
 
 
 @pytest.mark.parametrize(("value", "on"), [("1", True), ("true", True), ("0", False), ("", False)])
@@ -188,7 +201,7 @@ def test_the_readonly_variable(monkeypatch, value, on):
     assert out.strip() == str(on)
 
 
-@pytest.mark.parametrize("name", ["history", "search"])
+@pytest.mark.parametrize("name", ["history", "get", "search"])
 def test_message_text_is_marked_untrusted(name):
     tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
     assert "UNTRUSTED" in (tools[name].description or "")

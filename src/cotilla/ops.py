@@ -358,6 +358,44 @@ def find_message(t: Teams, conv: str, message: str, depth: int = MESSAGE_DEPTH) 
     raise CotillaError(f"no message {message} among the last {depth} of {conv}")
 
 
+MAX_CONTEXT = 50  # the most messages get shows on each side of the one asked for
+
+
+def op_get(chat: str, message: str | None = None, context: int = 0) -> dict:
+    """One message, by a chat and its id or by its Teams link, with `context` messages on each side.
+
+    {"id", "message", "before", "after"}: `before` holds the older neighbours and `after` the newer
+    ones, both oldest first. A channel reply's neighbours are those of its thread.
+    """
+    if not 0 <= context <= MAX_CONTEXT:
+        raise CotillaError(f"context must be between 0 and {MAX_CONTEXT}")
+    parent = None
+    if is_link(chat):
+        _, linked, parent = parse_link(chat)
+        message = message or linked
+    if not message:
+        raise CotillaError("give a message id, or a message link as the chat")
+    t = Teams()
+    cid = resolve(t, chat)
+    if not context:
+        return {"id": cid, "message": find_message(t, cid, message), "before": [], "after": []}
+    conv, me = thread_id(cid, parent), t.sk.get("me")
+    newer: list[dict] = []  # newest first
+    older: list[dict] = []  # newest first
+    found = None
+    for raw in islice(t.pages(conv, None), MESSAGE_DEPTH):
+        m = simplify_msg(raw, me, conv)
+        if found is None and m["id"] == message:
+            found = m
+        elif chatty(m):
+            (newer if found is None else older).append(m)
+            if len(older) >= context:
+                break
+    if found is None:
+        raise CotillaError(f"no message {message} among the last {MESSAGE_DEPTH} of {conv}")
+    return {"id": cid, "message": found, "before": older[::-1], "after": newer[-context:][::-1]}
+
+
 def op_react(
     chat: str, message: str, emoji: str = "like", remove: bool = False, yes: bool = False, confirm: str | None = None
 ) -> dict:
