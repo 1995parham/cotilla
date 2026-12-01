@@ -79,3 +79,48 @@ def test_request_exception_becomes_tool_error():
     result = call("chats")
     assert result.is_error
     assert "GET emea.ng.msg.teams.microsoft.com: ConnectionError" in text(result)
+
+
+TOOL_CALLS = {
+    "whoami": ({}, ()),
+    "chats": ({"unread": True, "kind": "group", "query": "alerts", "limit": 5}, (True, "group", "alerts", 5)),
+    "waiting": ({"days": 3, "ignore": ["Workflows"]}, (3, ("Workflows",))),
+    "history": ({"chat": "alerts-prod", "since": "2026-10-01", "limit": 5}, ("alerts-prod", "2026-10-01", 5, None)),
+    "search": ({"query": "disk"}, ("disk", 14, 50)),
+    "sections": ({"with_chats": True}, (None, True)),
+    "channels": ({"team": "Acme"}, ("Acme",)),
+    "send": ({"chat": "alerts-prod", "text": "hi"}, ("alerts-prod", "hi", False, None, None)),
+    "react": ({"chat": "alerts-prod", "message": "1"}, ("alerts-prod", "1", "like", False, False)),
+    "open_chat": ({"user": "8:orgid:x"}, ("8:orgid:x",)),
+    "picture": ({"chat": "alerts-prod", "file": "a.png", "yes": True}, ("alerts-prod", "a.png", True)),
+    "groups": ({}, ()),
+    "broadcast": ({"group": "on-call", "text": "hi"}, ("on-call", "hi", False, None)),
+    "read": ({"chats": ["x"]}, (["x"],)),
+    "section": ({"name": "On call", "chats": ["x"]}, ("On call", ["x"], None)),
+    "notify": ({"chats": ["x"], "level": "off"}, (["x"], "off")),
+    "show_channel": ({"chats": ["x"]}, (["x"],)),
+}
+# what each operation returns, in the shape its tool declares
+RETURNS = {
+    "open_chat": "19:x",
+    **{key: {} for key in ("whoami", "history", "send", "react", "picture", "broadcast", "groups")},
+}
+
+
+@pytest.mark.parametrize("name", sorted(TOOL_CALLS))
+def test_every_tool_passes_its_arguments_to_its_operation(monkeypatch, name):
+    arguments, expected = TOOL_CALLS[name]
+    seen: list[tuple] = []
+
+    def op(*args, **kwargs):
+        seen.append(args + tuple(kwargs.values()))
+        return RETURNS.get(name, [])
+
+    monkeypatch.setattr(server, f"op_{name}", op)
+    result = call(name, arguments)
+    assert not result.is_error, text(result)
+    assert seen == [expected]
+
+
+def test_the_tool_table_covers_every_tool():
+    assert {t.name for t in asyncio.run(server.build_server().list_tools())} == set(TOOL_CALLS)
