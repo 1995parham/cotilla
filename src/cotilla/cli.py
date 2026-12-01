@@ -59,8 +59,8 @@ def print_chats(cs: list[dict]) -> None:
 
 def print_messages(o: dict) -> None:
     for m in o["messages"]:
-        print(f"[{when(m['created'])}] {m['from']}{' (edited)' if m['edited'] else ''}  #{m['id']}")
-        if m["subject"]:
+        print(f"[{when(m['created'])}] {m['from']}{' (edited)' if m.get('edited') else ''}  #{m['id']}")
+        if m.get("subject"):
             print(f"  ## {m['subject']}")
         for line in (m["text"] or "").splitlines():
             print(f"  {line}")
@@ -105,7 +105,11 @@ def _waiting(args: argparse.Namespace) -> None:
 
 
 def _history(args: argparse.Namespace) -> None:
-    emit(op_history(args.chat, args.since, args.limit, args.thread, args.deleted), args.json, print_messages)
+    emit(
+        op_history(args.chat, args.since, args.limit, args.thread, args.deleted, args.compact, args.max_chars),
+        args.json,
+        print_messages,
+    )
 
 
 def print_search(found: dict) -> None:
@@ -274,6 +278,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--since", help="ISO date, e.g. 2026-10-01")
     s.add_argument("--limit", type=int, default=50)
     s.add_argument("--deleted", action="store_true", help="also show deleted messages, as [deleted]")
+    s.add_argument("--compact", action="store_true", help="keep only id, from, created, kind, text, files, reactions")
+    s.add_argument("--max-chars", type=int, help="cut each message's text to this many characters")
     s = reads("search", "substring search over recently active conversations")
     s.add_argument("--query", required=True)
     s.add_argument("--days", type=int, default=14)

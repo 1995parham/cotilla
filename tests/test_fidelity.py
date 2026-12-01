@@ -193,7 +193,7 @@ def test_cli_history_passes_deleted(monkeypatch):
     seen = []
     monkeypatch.setattr(cli, "op_history", lambda *a: seen.append(a) or {"messages": []})
     cli.main(["history", "--chat", "x", "--deleted"])
-    assert seen == [("x", None, 50, None, True)]
+    assert seen == [("x", None, 50, None, True, False, None)]
 
 
 def test_markdown_escapes_angle_words():

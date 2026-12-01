@@ -1,9 +1,11 @@
-"""op_history's compact rows and its cut of long texts."""
+"""op_history's compact rows and its cut of long texts, in the command and the MCP tool."""
+
+import asyncio
 
 import pytest
 from conftest import RecordingTeams
 
-from cotilla import ops
+from cotilla import cli, ops, server
 from cotilla.errors import CotillaError
 
 CHAT = "19:alerts-prod@thread.v2"
@@ -60,3 +62,19 @@ def test_history_without_options_keeps_every_field_and_the_whole_text():
 def test_history_refuses_max_chars_below_one():
     with pytest.raises(CotillaError, match="max_chars must be at least 1"):
         ops.op_history(CHAT, max_chars=0)
+
+
+def test_cli_history_passes_compact_and_max_chars(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(cli, "op_history", lambda *a: seen.append(a) or {"messages": []})
+    cli.main(["history", "--chat", "x", "--compact", "--max-chars", "80"])
+    assert seen == [("x", None, 50, None, False, True, 80)]
+    assert capsys.readouterr().out == ""
+
+
+def test_history_tool_takes_compact_and_max_chars():
+    tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
+    props = tools["history"].input_schema["properties"]
+    assert props["compact"]["default"] is False
+    assert "max_chars" in props
+    assert "compact=true" in (tools["history"].description or "")

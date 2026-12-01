@@ -72,7 +72,15 @@ def test_a_crash_keeps_its_text_on_the_server(monkeypatch):
 def test_a_wrapped_tool_keeps_its_schema():
     tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
     assert (tools["history"].description or "").startswith("Messages of one conversation")
-    assert set(tools["history"].input_schema["properties"]) == {"chat", "since", "limit", "thread", "include_deleted"}
+    assert set(tools["history"].input_schema["properties"]) == {
+        "chat",
+        "since",
+        "limit",
+        "thread",
+        "include_deleted",
+        "compact",
+        "max_chars",
+    }
     assert tools["history"].input_schema["required"] == ["chat"]
 
 
@@ -100,7 +108,7 @@ TOOL_CALLS = {
     "waiting": ({"days": 3, "ignore": ["Workflows"]}, (3, ("Workflows",))),
     "history": (
         {"chat": "alerts-prod", "since": "2026-10-01", "limit": 5},
-        ("alerts-prod", "2026-10-01", 5, None, False),
+        ("alerts-prod", "2026-10-01", 5, None, False, False, None),
     ),
     "search": ({"query": "disk", "limit": 10, "full": True}, ("disk", 14, 50, 10, True)),
     "sections": ({"with_chats": True}, (None, True)),

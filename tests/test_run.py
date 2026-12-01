@@ -83,6 +83,13 @@ def test_history_of_a_bare_message(monkeypatch, capsys):
     assert text == "[2026-10-01 09:30] Ada Example  #1\n\n"
 
 
+def test_history_compact(monkeypatch, capsys):
+    row = {"id": "2", "from": "Ada", "created": "2026-10-01T09:30:00Z", "kind": "text", "text": "disk full…"}
+    compact = {**row, "files": ["log.txt"], "reactions": [{"key": "like", "count": 1, "mine": False}]}
+    text = out(monkeypatch, capsys, ["history", "--chat", "x", "--compact"], history={"messages": [compact]})
+    assert text == "[2026-10-01 09:30] Ada  #2\n  disk full…\n  📎 log.txt\n  like 1\n\n"
+
+
 def test_search(monkeypatch, capsys):
     hit = {
         "created": "2026-10-01T09:30:00Z",
