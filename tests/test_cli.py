@@ -180,10 +180,12 @@ def test_run_dispatches_to_the_command(monkeypatch, capsys):
 
 
 def test_send_prints_the_dry_run(monkeypatch, capsys):
-    preview = {"dryRun": True, "to": "alerts-prod", "html": "<p>hi</p>", "images": []}
+    preview = {"dryRun": True, "to": "19:prod@thread.v2", "title": "alerts-prod", "html": "<p>hi</p>", "images": []}
     monkeypatch.setattr(cli, "op_send", lambda *_: preview)
     cli.main(["send", "--chat", "alerts-prod", "--text", "hi"])
-    assert capsys.readouterr().out == "DRY RUN — would post to alerts-prod:\n<p>hi</p>\n\nre-run with --yes to send\n"
+    assert capsys.readouterr().out == (
+        "DRY RUN — would post to alerts-prod (19:prod@thread.v2):\n<p>hi</p>\n\nre-run with --yes to send\n"
+    )
 
 
 def test_logout_removes_the_token_caches(capsys):

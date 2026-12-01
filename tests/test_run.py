@@ -179,12 +179,19 @@ def test_react(monkeypatch, capsys, dry, remove, shown):
 @pytest.mark.parametrize(
     ("dry", "shown"),
     [
-        (True, "DRY RUN — would set alerts-prod picture <- a.png (800×400)\n\nre-run with --yes\n"),
-        (False, "set alerts-prod picture <- a.png (800×400)\n"),
+        (True, "DRY RUN — would set alerts-prod (19:prod@thread.v2) picture <- a.png (800×400)\n\nre-run with --yes\n"),
+        (False, "set alerts-prod (19:prod@thread.v2) picture <- a.png (800×400)\n"),
     ],
 )
 def test_picture(monkeypatch, capsys, dry, shown):
-    r = {"dryRun": dry, "chat": "alerts-prod", "file": "a.png", "width": 800, "height": 400}
+    r = {
+        "dryRun": dry,
+        "chat": "19:prod@thread.v2",
+        "title": "alerts-prod",
+        "file": "a.png",
+        "width": 800,
+        "height": 400,
+    }
     assert out(monkeypatch, capsys, ["picture", "--chat", "alerts-prod", "--file", "a.png"], picture=r) == shown
 
 

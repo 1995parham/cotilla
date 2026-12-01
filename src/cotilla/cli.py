@@ -147,20 +147,26 @@ def _broadcast(args: argparse.Namespace) -> None:
         print(f"\nDRY RUN — {r['group']}, subject {r['subject']!r}:\n{r['html']}\n\nre-run with --yes to send")
 
 
+def named(r: dict, key: str) -> str:
+    """A write's target as a person reads it: its title and its id, or the id alone."""
+    title = r.get("title")
+    return f"{title} ({r[key]})" if title and title != r[key] else r[key]
+
+
 def _send(args: argparse.Namespace) -> None:
     r = op_send(args.chat, args.text, args.yes, args.html, args.thread, args.image)
     pics = "".join(f"\n  🖼 {x['path']} ({x['width']}×{x['height']})" for x in r["images"])
     print(
-        f"DRY RUN — would post to {r['to']}:\n{r['html']}{pics}\n\nre-run with --yes to send"
+        f"DRY RUN — would post to {named(r, 'to')}:\n{r['html']}{pics}\n\nre-run with --yes to send"
         if r["dryRun"]
-        else f"sent to {r['to']}{pics}"
+        else f"sent to {named(r, 'to')}{pics}"
     )
 
 
 def _react(args: argparse.Namespace) -> None:
     r = op_react(args.chat, args.message, args.emoji, args.remove, args.yes)
     verb = "take back" if r["remove"] else "add"
-    line = f"{verb} {r['reaction']} on #{r['message']} by {r['from']} in {r['chat']}:\n  {r['text']}"
+    line = f"{verb} {r['reaction']} on #{r['message']} by {r['from']} in {named(r, 'chat')}:\n  {r['text']}"
     print(f"DRY RUN — would {line}\n\nre-run with --yes" if r["dryRun"] else f"done: {line}")
 
 
@@ -170,7 +176,7 @@ def _open_chat(args: argparse.Namespace) -> None:
 
 def _picture(args: argparse.Namespace) -> None:
     r = op_picture(args.chat, args.file, args.yes)
-    line = f"{r['chat']} picture <- {r['file']} ({r['width']}×{r['height']})"
+    line = f"{named(r, 'chat')} picture <- {r['file']} ({r['width']}×{r['height']})"
     print(f"DRY RUN — would set {line}\n\nre-run with --yes" if r["dryRun"] else f"set {line}")
 
 
