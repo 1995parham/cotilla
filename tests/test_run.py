@@ -256,11 +256,15 @@ def test_show_channel(monkeypatch, capsys, dry, shown):
 
 
 def test_read(monkeypatch, capsys):
-    done = {"read": ["19:a@thread.v2"], "skipped": [{"ref": "old", "chatId": "19:o@thread.v2", "reason": "gone"}]}
+    done = {
+        "read": ["19:a@thread.v2"],
+        "upTo": {"19:a@thread.v2": "7"},
+        "skipped": [{"ref": "old", "chatId": "19:o@thread.v2", "reason": "gone"}],
+    }
     monkeypatch.setattr(cli, "op_read", lambda *_a: done)
     cli.main(["read", "--chat", "x"])
     printed = capsys.readouterr()
-    assert printed.out == "marked read 19:a@thread.v2\n"
+    assert printed.out == "marked read 19:a@thread.v2 up to #7\n"
     assert printed.err == "skipped old: gone\n"
 
 
@@ -340,3 +344,12 @@ def test_catchup(monkeypatch, capsys):
     printed = capsys.readouterr()
     assert printed.out.startswith("== alerts-prod  [group]  19:alerts-prod@thread.v2\n\n[2026-10-01 09:30] Ada Example")
     assert printed.err == "more new messages in alerts-prod: raise --per-chat\nskipped b: 403\n"
+
+
+def test_read_unread(monkeypatch, capsys):
+    done = {"read": ["19:a@thread.v2"], "upTo": {"19:a@thread.v2": None}, "skipped": []}
+    seen = []
+    monkeypatch.setattr(cli, "op_read", lambda *a: seen.append(a) or done)
+    cli.main(["read", "--chat", "x", "--unread"])
+    assert capsys.readouterr().out == "marked unread 19:a@thread.v2\n"
+    assert seen == [(["x"], None, True)]

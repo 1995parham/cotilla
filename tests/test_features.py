@@ -372,3 +372,79 @@ def test_catchup_names_a_chat_it_could_not_read(monkeypatch):
 def test_catchup_needs_one_message_per_chat():
     with pytest.raises(CotillaError, match="per_chat must be at least 1"):
         ops.op_catchup(per_chat=0)
+
+
+# read up to a message, and unread
+
+
+def horizons(fake: RecordingTeams) -> list[tuple[str, str]]:
+    return [(c[1], c[3]) for c in fake.calls if c[:1] == ("set_property",) and c[2] == "consumptionhorizon"]
+
+
+def read_fixture(monkeypatch) -> RecordingTeams:
+    msgs = [raw("1", at="2026-11-22T10:00:00.000Z"), raw("2", at="2026-11-22T10:01:00.000Z")]
+    msgs.append(raw("3", at="2026-11-22T10:02:00.000Z"))
+    return use(
+        monkeypatch,
+        conversations=[conversation(PROD, "alerts-prod", 1) | {"lastMessage": msgs[-1]}],
+        messages={PROD: msgs},
+    )
+
+
+@pytest.fixture
+def now(monkeypatch) -> int:
+    monkeypatch.setattr(ops.time, "time", lambda: 1_800_000_000.0)
+    return 1_800_000_000_000
+
+
+def test_read_marks_up_to_the_last_message(monkeypatch, now):
+    fake = read_fixture(monkeypatch)
+    r = ops.op_read(["alerts-prod"])
+    assert r == {"read": [PROD], "upTo": {PROD: "3"}, "skipped": []}
+    assert horizons(fake) == [(PROD, f"{ops.ms_of('2026-11-22T10:02:00.000Z')};{now};3")]
+
+
+@pytest.mark.usefixtures("experimental")
+def test_read_until_a_message(monkeypatch, now):
+    fake = read_fixture(monkeypatch)
+    r = ops.op_read(["alerts-prod"], until="2")
+    assert r["upTo"] == {PROD: "2"}
+    assert horizons(fake) == [(PROD, f"1795341660000;{now};2")]
+
+
+@pytest.mark.usefixtures("experimental")
+def test_read_until_an_unknown_message_raises(monkeypatch):
+    fake = read_fixture(monkeypatch)
+    with pytest.raises(CotillaError, match="no message 9"):
+        ops.op_read(["alerts-prod"], until="9")
+    assert horizons(fake) == []
+
+
+@pytest.mark.usefixtures("experimental")
+def test_unread_moves_the_mark_before_the_last_message(monkeypatch):
+    fake = read_fixture(monkeypatch)
+    r = ops.op_read(["alerts-prod"], unread=True)
+    assert r["upTo"] == {PROD: "2"}
+    assert horizons(fake) == [(PROD, "1795341660000;1795341660000;2")]
+
+
+@pytest.mark.usefixtures("experimental")
+def test_unread_of_a_chat_with_one_message(monkeypatch):
+    only = raw("1")
+    fake = use(monkeypatch, conversations=[conversation(PROD, "p") | {"lastMessage": only}], messages={PROD: [only]})
+    assert ops.op_read([PROD], unread=True)["upTo"] == {PROD: None}
+    assert horizons(fake) == [(PROD, "0;0;0")]
+
+
+@pytest.mark.parametrize("kw", [{"until": "2"}, {"unread": True}])
+def test_until_and_unread_are_experimental(kw):
+    with pytest.raises(CotillaError, match="COTILLA_EXPERIMENTAL=1"):
+        ops.op_read([PROD], **kw)
+
+
+@pytest.mark.usefixtures("experimental")
+def test_until_takes_one_chat_and_not_unread():
+    with pytest.raises(CotillaError, match="exactly one chat"):
+        ops.op_read([PROD, "19:b@thread.v2"], until="2")
+    with pytest.raises(CotillaError, match="not both"):
+        ops.op_read([PROD], until="2", unread=True)

@@ -337,6 +337,7 @@ def test_op_read_reports_skipped(monkeypatch):
     monkeypatch.setattr(ops, "Teams", lambda: fake)
     got = ops.op_read(["alerts-prod", "19:old@thread.v2", "empty"])
     assert got["read"] == ["19:a@thread.v2"]
+    assert got["upTo"] == {"19:a@thread.v2": "7"}
     assert got["skipped"] == [
         {"ref": "19:old@thread.v2", "chatId": "19:old@thread.v2", "reason": "not among the 500 most recent chats"},
         {"ref": "empty", "chatId": "19:e@thread.v2", "reason": "no message to mark read"},

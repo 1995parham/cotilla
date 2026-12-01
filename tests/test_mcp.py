@@ -122,7 +122,7 @@ TOOL_CALLS = {
     "picture": ({"chat": "alerts-prod", "file": "a.png"}, ("alerts-prod", "a.png", False, UPLOADS)),
     "groups": ({}, ()),
     "broadcast": ({"group": "on-call", "text": "hi"}, ("on-call", "hi", False, None)),
-    "read": ({"chats": ["x"]}, (["x"],)),
+    "read": ({"chats": ["x"], "until": "5"}, (["x"], "5", False)),
     "section": ({"name": "On call", "chats": ["x"]}, ("On call", ["x"], None)),
     "notify": ({"chats": ["x"], "level": "off"}, (["x"], "off")),
     "show_channel": ({"chats": ["x"]}, (["x"], False)),
@@ -130,7 +130,7 @@ TOOL_CALLS = {
 # what each operation returns, in the shape its tool declares
 RETURNS = {
     "search": {"hits": [], "total": 0, "truncated": False, "skipped": []},
-    "read": {"read": [], "skipped": []},
+    "read": {"read": [], "upTo": {}, "skipped": []},
     "catchup": {"chats": [], "skipped": []},
     "mentions": {"mentions": [], "source": "scan", "truncated": False, "skipped": []},
     **{

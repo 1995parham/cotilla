@@ -644,16 +644,33 @@ def op_broadcast(
     return {"dryRun": False, "group": group, "targets": targets}
 
 
-def op_read(chats: list[str]) -> dict:
-    """Mark conversations read up to their last message: {"read": [ids], "skipped": [...]}.
+def ms_of(ts: str | None) -> int:
+    """A chat service time in milliseconds since the epoch, as a read mark writes it; 0 when unknown."""
+    at = instant(ts)
+    return int(at.timestamp() * 1000) if at else 0
 
-    A chat is read from the 500 most recent conversations, listed once. One outside them, or one
-    with no message, is skipped and named as {"ref", "chatId", "reason"}.
+
+def op_read(chats: list[str], until: str | None = None, unread: bool = False) -> dict:
+    """Mark conversations read up to their last message, or up to one message, or unread.
+
+    {"read": [ids], "upTo": {id: message id or None}, "skipped": [...]}. A chat is read from the 500
+    most recent conversations, listed once; one outside them, or one with no message, is skipped and
+    named as {"ref", "chatId", "reason"}. Both of these are experimental (COTILLA_EXPERIMENTAL):
+    `until`, a message id of the one chat given, marks it read up to that message and no further, so
+    what arrived later stays unread; `unread` moves the mark to just before the last message, which
+    brings the chat's unread badge back (`upTo` is then the message now marked, None for none).
     """
+    if until or unread:
+        config.require_experimental("read with until or unread")
+    if until and unread:
+        raise CotillaError("give until or unread, not both")
+    if until and len(chats) != 1:
+        raise CotillaError("until names a message of one chat: give exactly one chat")
     t = Teams()
     listed = list_chats(t, 500)
     known = {x["id"]: x for x in listed}
-    done, skipped = [], []
+    done, upto, skipped = [], {}, []
+    now = int(time.time() * 1000)
     for ref in chats:
         cid = find_chat(t, ref, chats=listed)["id"]
         x = known.get(cid)
@@ -661,9 +678,21 @@ def op_read(chats: list[str]) -> dict:
             reason = "no message to mark read" if x else "not among the 500 most recent chats"
             skipped.append({"ref": ref, "chatId": cid, "reason": reason})
             continue
-        t.set_property(cid, "consumptionhorizon", f"{x['lastMs']};{int(time.time() * 1000)};{x['lastId']}")
+        if until:
+            m = find_message(t, cid, until)
+            horizon, upto[cid] = f"{ms_of(m['created'])};{now};{until}", until
+        elif unread:
+            prev = next(islice(t.pages(cid, None), 1, 2), None)
+            if prev:
+                at = ms_of(prev.get("originalarrivaltime"))
+                horizon, upto[cid] = f"{at};{at};{prev['id']}", prev["id"]
+            else:
+                horizon, upto[cid] = "0;0;0", None
+        else:
+            horizon, upto[cid] = f"{x['lastMs']};{now};{x['lastId']}", x["lastId"]
+        t.set_property(cid, "consumptionhorizon", horizon)
         done.append(cid)
-    return {"read": done, "skipped": skipped}
+    return {"read": done, "upTo": upto, "skipped": skipped}
 
 
 def op_section(name: str | None = None, chats: list[str] | None = None, order: list[str] | None = None) -> list[str]:

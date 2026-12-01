@@ -229,8 +229,9 @@ def _picture(args: argparse.Namespace) -> None:
 
 
 def _read(args: argparse.Namespace) -> None:
-    r = op_read(args.chat)
-    print_lines([f"marked read {i}" for i in r["read"]])
+    r = op_read(args.chat, args.until, args.unread)
+    verb = "marked unread" if args.unread else "marked read"
+    print_lines([f"{verb} {i}" + (f" up to #{r['upTo'][i]}" if r["upTo"].get(i) else "") for i in r["read"]])
     for x in r["skipped"]:
         print(f"skipped {x['ref']}: {x['reason']}", file=sys.stderr)
 
@@ -377,6 +378,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("read", help="mark conversations read")
     s.add_argument("--chat", action="append", required=True)
+    s.add_argument("--until", help="a message id: read up to it only (experimental, one chat)")
+    s.add_argument("--unread", action="store_true", help="mark the chats unread again (experimental)")
     s = sub.add_parser("section", help="move chats into a section (created when missing), or order sections")
     s.add_argument("--name")
     s.add_argument("--chat", action="append")

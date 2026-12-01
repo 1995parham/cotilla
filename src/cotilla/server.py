@@ -395,13 +395,15 @@ def _add_settings(server: "MCPServer") -> None:
 
     @server.tool(annotations=rw)
     @_surface
-    def read(chats: list[str]) -> dict:
+    def read(chats: list[str], until: str | None = None, unread: bool = False) -> dict:
         """Mark conversations read up to their last message.
 
-        Returns {"read": [ids], "skipped": [{"ref", "chatId", "reason"}]}: a chat outside the 500 most
-        recent, or one with no message, is named in `skipped`.
+        Returns {"read": [ids], "upTo": {id: message id}, "skipped": [{"ref", "chatId", "reason"}]}:
+        a chat outside the 500 most recent, or one with no message, is named in `skipped`.
+        With COTILLA_EXPERIMENTAL set: until, a message id of the one chat given, marks it read only
+        up to that message, so what came later stays unread; unread=true marks the chats unread again.
         """
-        return op_read(chats)
+        return op_read(chats, until, unread)
 
     @server.tool(annotations=rw)
     @_surface
