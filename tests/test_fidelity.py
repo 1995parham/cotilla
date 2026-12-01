@@ -70,3 +70,32 @@ def test_plain_text_with_angle_brackets_kept():
 
 def test_html_text_is_still_stripped_and_unescaped():
     assert text.text_of("<p>a &lt; b</p>", "RichText/Html") == "a < b"
+
+
+def test_emoji_alt_text_kept():
+    span = '<span class="animated-emoji"><img itemtype="http://schema.skype.com/Emoji" alt="😎" src="x"></span>'
+    assert text.text_of(f"<p>cool {span}</p>") == "cool 😎"
+    assert text.text_of('<emoji id="like" alt="👍" title="Like"></emoji>') == "👍"
+
+
+def test_ams_image_placeholder():
+    img = '<img src="https://eu-api.asm.skype.com/v1/objects/0-weu-d1-x/views/imgo" itemtype="http://schema.skype.com/AMSImage">'
+    assert text.text_of(f"<p>look</p><p>{img}</p>") == "look\n[image]"
+
+
+def test_other_pictures_give_their_alt_text():
+    assert text.text_of('<p><img src="https://example.com/a.gif" alt="a cat"> and <img src="b"></p>') == "a cat and"
+
+
+def test_reply_becomes_a_quote():
+    quote = (
+        '<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="1">'
+        '<strong itemprop="mri" itemid="8:orgid:other">Ada</strong><span itemprop="time" itemid="1"></span>'
+        '<p itemprop="preview">is node-1 &lt;ok&gt;?</p></blockquote>'
+    )
+    assert text.text_of(f"{quote}<p>yes, fixed</p>") == "> Ada: is node-1 <ok>?\nyes, fixed"
+
+
+def test_reply_without_a_preview_quotes_its_whole_text():
+    quote = '<blockquote itemtype="http://schema.skype.com/Reply"><p>one</p><p>two</p></blockquote>'
+    assert text.text_of(f"{quote}<p>yes</p>") == "> one\n> two\nyes"

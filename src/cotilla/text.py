@@ -43,16 +43,52 @@ def cleaned(o: Any) -> Any:
     return o
 
 
-def text_of(content: str | None, mtype: str | None = "RichText/Html") -> str:
-    content = content or ""
-    content = clean(content)
-    if mtype and "Html" not in mtype:  # plain text: a "<" or an "&amp;" in it is what the sender typed
-        return content.strip()
+IMG = re.compile(r"(?i)<img\b[^>]*>")
+EMOJI = re.compile(r"(?i)<emoji\b[^>]*>")
+REPLY = re.compile(r'(?is)<blockquote\b[^>]*itemtype="[^"]*/Reply"[^>]*>(.*?)</blockquote>')
+
+
+def attr(tag: str, name: str) -> str:
+    """The value of one attribute of an HTML tag, still escaped; "" when it has none."""
+    m = re.search(rf'(?i)\b{name}="([^"]*)"', tag)
+    return m.group(1) if m else ""
+
+
+def _img(m: re.Match) -> str:
+    """An emoji as its own character, an inline image as [image], any other picture as its alt text."""
+    tag = m.group(0)
+    if "/AMSImage" in attr(tag, "itemtype"):
+        return "[image]"
+    return attr(tag, "alt")
+
+
+def _reply(m: re.Match) -> str:
+    """A quoted reply as "> who: what", one "> " per line, on lines of its own."""
+    inner = m.group(1)
+    who = re.search(r'(?is)<strong\b[^>]*itemprop="mri"[^>]*>(.*?)</strong>', inner)
+    preview = re.search(r'(?is)<p\b[^>]*itemprop="preview"[^>]*>(.*?)</p>', inner)
+    said = _untag(preview.group(1) if preview else inner)
+    said = f"{_untag(who.group(1))}: {said}" if who and preview else said
+    return "\n" + "\n".join(f"> {line}" for line in said.splitlines()) + "\n"
+
+
+def _untag(content: str) -> str:
+    """Message HTML as text, its entities still escaped: emoji, images and quotes kept as text."""
+    content = REPLY.sub(_reply, content)
+    content = IMG.sub(_img, content)
+    content = EMOJI.sub(lambda m: attr(m.group(0), "alt"), content)
     content = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>", "\n", content)
     content = re.sub(r"(?i)<li[^>]*>", "• ", content)
     content = re.sub(r"<[^>]+>", "", content)
-    content = html.unescape(content).replace("\xa0", " ")
     return re.sub(r"\n{3,}", "\n\n", content).strip()
+
+
+def text_of(content: str | None, mtype: str | None = "RichText/Html") -> str:
+    """The text of a message: plain text as it is, HTML without its tags and entities."""
+    content = clean(content or "")
+    if mtype and "Html" not in mtype:  # plain text: a "<" or an "&amp;" in it is what the sender typed
+        return content.strip()
+    return html.unescape(_untag(content)).replace("\xa0", " ").strip()
 
 
 def card_texts(content: str | None) -> list[str]:
