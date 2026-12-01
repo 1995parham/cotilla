@@ -1,0 +1,332 @@
+"""The operations the CLI and the MCP server share: each opens a Teams session and returns plain data."""
+
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from cotilla import config
+from cotilla.auth import skype
+from cotilla.client import Teams
+from cotilla.config import load_aliases, load_groups
+from cotilla.errors import CotillaError
+from cotilla.text import (
+    body_html,
+    chatty,
+    image_info,
+    img_tag,
+    move_actions,
+    mri_of,
+    reaction_key,
+    reorder,
+    simplify_msg,
+    summarise,
+    thread_id,
+    waiting_from,
+)
+
+# Channel notification levels, in the body NSS takes (values: BannerAndFeed, Banner, Feed, Off).
+NOTIFY = {
+    "all": {"allNewPosts": "BannerAndFeed", "includeReplies": True, "channelMentions": "BannerAndFeed"},
+    "mentions": {"allNewPosts": "Off", "includeReplies": False, "channelMentions": "BannerAndFeed"},
+    "off": {"allNewPosts": "Off", "includeReplies": False, "channelMentions": "Off"},
+}
+
+
+def list_chats(t: Teams, limit: int = 300) -> list[dict]:
+    chats = [summarise(conv, t.sk.get("me")) for conv in t.conversations(limit)]
+    chats = [x for x in chats if x["kind"] != "system"]
+    return sorted(chats, key=lambda x: x["last"] or "", reverse=True)
+
+
+def resolve(t: Teams, ref: str) -> str:
+    """A conversation id, an alias, or a title substring."""
+    ref = load_aliases().get(ref, ref)
+    if ref.startswith(("19:", "8:", "48:")):
+        return ref
+    hits = [x for x in list_chats(t, 500) if ref.casefold() in x["title"].casefold()]
+    if not hits:
+        raise CotillaError(f"no chat matches {ref!r}")
+    exact = [x for x in hits if x["title"].casefold() == ref.casefold()]
+    if len(exact) == 1:
+        return exact[0]["id"]
+    if len(hits) > 1:
+        lines = "\n".join(f"  {x['id']}  {x['title']}  [{x['kind']}]" for x in hits[:10])
+        raise CotillaError(f"{ref!r} is ambiguous:\n{lines}")
+    return hits[0]["id"]
+
+
+def op_whoami() -> dict:
+    return {k: skype().get(k) for k in ("name", "upn", "me", "chat")}
+
+
+def op_chats(unread: bool = False, kind_: str | None = None, query: str | None = None, limit: int = 100) -> list[dict]:
+    chats = list_chats(Teams(), limit)
+    if unread:
+        chats = [x for x in chats if x["unread"]]
+    if kind_:
+        chats = [x for x in chats if x["kind"] == kind_]
+    if query:
+        chats = [x for x in chats if query.casefold() in x["title"].casefold()]
+    return chats
+
+
+def op_history(chat: str, since: str | None = None, limit: int = 50, thread: str | None = None) -> dict:
+    t = Teams()
+    cid = resolve(t, chat)
+    msgs = [simplify_msg(m, t.sk.get("me")) for m in t.messages(thread_id(cid, thread), limit, since)]
+    return {"id": cid, "messages": [m for m in msgs if chatty(m)]}
+
+
+def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:
+    t = Teams()
+    since = datetime.fromtimestamp(time.time() - days * 86400).astimezone().isoformat()
+    return waiting_from(list_chats(t, 400), t.sk.get("name"), since, ignore)
+
+
+def op_search(query: str, days: int = 14, chats: int = 50) -> list[dict]:
+    """The chat service has no search endpoint: scan the history of recently active conversations."""
+    t = Teams()
+    since = datetime.fromtimestamp(time.time() - days * 86400).astimezone().isoformat()
+    q, hits = query.casefold(), []
+    for x in list_chats(t, chats):
+        if (x["last"] or "") < since:
+            continue
+        for m in t.messages(x["id"], 1000, since):
+            s = simplify_msg(m, t.sk.get("me"))
+            if chatty(s) and q in (s["text"] or "").casefold():
+                hits.append({"chat": x["title"], "chatId": x["id"], **s})
+    return sorted(hits, key=lambda h: h["created"] or "")
+
+
+def op_sections(name: str | None = None, with_chats: bool = False) -> list[dict]:
+    t = Teams()
+    fs = t.folders().get("conversationFolders", [])
+    if name:
+        fs = [f for f in fs if name.casefold() in (f.get("name") or "").casefold()]
+    titles = {x["id"]: x for x in list_chats(t, 500)} if with_chats else {}
+    out = []
+    for f in fs:
+        items = [i["conversationId"] for i in f.get("conversationFolderItems", [])]
+        row = {"id": f["id"], "name": f.get("name"), "type": f.get("folderType"), "count": len(items)}
+        if with_chats:
+            row["chats"] = [titles.get(i) or {"id": i} for i in items]
+        out.append(row)
+    return out
+
+
+def op_send(
+    chat: str,
+    text: str,
+    yes: bool = False,
+    raw_html: bool = False,
+    thread: str | None = None,
+    images: list[str] | None = None,
+) -> dict:
+    """Send text, and PNG or JPEG files shown inline below it (uploaded only when yes)."""
+    t = Teams()
+    cid = resolve(t, chat)
+    target = thread_id(cid, thread)
+    content = body_html(text, raw_html)
+    pics: list[tuple[str, bytes, str, int, int]] = []
+    for p in images or []:
+        data = Path(p).expanduser().read_bytes()
+        pics.append((p, data, *image_info(data)))
+    shown = [{"path": p, "type": ct, "width": w, "height": h} for p, _, ct, w, h in pics]
+    if not yes:
+        return {"dryRun": True, "to": target, "html": content, "images": shown}
+    for p, data, ct, w, h in pics:
+        url = t.ams_upload(cid, data, ct, "pish/image", "imgpsh", "imgo")
+        content += img_tag(url, w, h, Path(p).stem)
+    t.send(target, content)
+    return {"dryRun": False, "to": target, "images": shown}
+
+
+def find_message(t: Teams, conv: str, message: str, depth: int = 500) -> dict:
+    for m in t.messages(conv, depth, None):
+        if m.get("id") == message:
+            return simplify_msg(m, t.sk.get("me"))
+    raise CotillaError(f"no message {message} among the last {depth} of {conv}")
+
+
+def op_react(chat: str, message: str, emoji: str = "like", remove: bool = False, yes: bool = False) -> dict:
+    """React to one message as the user (or take the reaction back). A dry run unless yes."""
+    t = Teams()
+    cid = resolve(t, chat)
+    key = reaction_key(emoji)
+    m = find_message(t, cid, message)
+    out = {
+        "chat": cid,
+        "message": message,
+        "from": m["from"],
+        "text": (m["text"] or "")[:300],
+        "reaction": key,
+        "remove": remove,
+    }
+    if not yes:
+        return {"dryRun": True, **out}
+    t.react(cid, message, key, remove)
+    return {"dryRun": False, **out}
+
+
+def op_open_chat(user: str) -> str:
+    """The one-on-one chat with a person (object id or MRI), created when missing; sends nothing."""
+    t = Teams()
+    return t.create_chat(mri_of(user))
+
+
+def op_picture(chat: str, file: str, yes: bool = False) -> dict:
+    """Set a group chat's picture (the user must be its admin). Everyone sees it: a dry run unless yes."""
+    t = Teams()
+    cid = resolve(t, chat)
+    data = Path(file).expanduser().read_bytes()
+    ctype, w, h = image_info(data)
+    out = {"chat": cid, "file": file, "type": ctype, "width": w, "height": h}
+    if not yes:
+        return {"dryRun": True, **out}
+    url = t.ams_upload(cid, data, ctype, "avatar/group", "avatar", "avatar_fullsize")
+    t.set_picture(cid, url)
+    return {"dryRun": False, **out, "url": url}
+
+
+def op_groups() -> dict[str, list[str]]:
+    return load_groups()
+
+
+def op_broadcast(group: str, text: str, yes: bool = False, subject: str | None = None, raw_html: bool = False) -> dict:
+    """Send one message to every chat and channel of a group. One failure does not stop the others."""
+    groups = load_groups()
+    if group not in groups:
+        raise CotillaError(f"no group {group!r}; groups: {', '.join(sorted(groups)) or 'none'} ({config.GROUPS})")
+    t = Teams()
+    content = body_html(text, raw_html)
+    targets: list[dict[str, Any]] = []
+    for ref in groups[group]:
+        try:
+            targets.append({"ref": ref, "id": resolve(t, ref)})
+        except CotillaError as e:
+            targets.append({"ref": ref, "id": None, "error": str(e)})
+    if not yes:
+        return {"dryRun": True, "group": group, "subject": subject, "html": content, "targets": targets}
+    for x in targets:
+        if x["id"] is None:
+            continue
+        try:
+            t.send(x["id"], content, subject)
+            x["sent"] = True
+        except CotillaError as e:
+            x["sent"], x["error"] = False, str(e)
+    return {"dryRun": False, "group": group, "targets": targets}
+
+
+def op_read(chats: list[str]) -> list[str]:
+    t = Teams()
+    known = {x["id"]: x for x in list_chats(t, 500)}
+    done = []
+    for ref in chats:
+        cid = resolve(t, ref)
+        x = known.get(cid)
+        if not x or not x["lastId"]:
+            continue
+        t.set_property(cid, "consumptionhorizon", f"{x['lastMs']};{int(time.time() * 1000)};{x['lastId']}")
+        done.append(cid)
+    return done
+
+
+def op_section(name: str | None = None, chats: list[str] | None = None, order: list[str] | None = None) -> list[str]:
+    """Create a section (when missing) and move chats into it, or order the sections."""
+    t = Teams()
+
+    def state() -> tuple[dict, dict, list[str]]:
+        d = t.folders()
+        names, where = {}, {}
+        for f in d["conversationFolders"]:
+            if f["folderType"] in ("UserCreated", "Favorites"):
+                names[f["name"]] = f["id"]
+                for it in f.get("conversationFolderItems") or []:
+                    where.setdefault(it["conversationId"], []).append(f["id"])
+        return names, where, d["conversationFolderOrder"]
+
+    names, where, current = state()
+    log: list[str] = []
+    if order:
+        missing = [n for n in order if n not in names]
+        if missing:
+            raise CotillaError(f"no section named {missing}")
+        t.folder_actions([{"action": "ReorderFolders", "newFoldersOrder": reorder(current, [names[n] for n in order])}])
+        return [f"order: {', '.join(order)}"]
+    if not name or not chats:
+        raise CotillaError("give a section name and at least one chat, or an order")
+    ids = [resolve(t, c) for c in chats]
+    if name not in names:
+        first = ids.pop(0)
+        acts = [{"action": "AddFolder", "itemId": first}]
+        acts += [{"action": "RemoveItem", "folderId": f, "itemId": first} for f in where.get(first, [])]
+        t.folder_actions(acts, folderName=name, sortType="MostRecent", isExpanded=True)
+        log.append(f"created {name} with {first}")
+        names, where, _ = state()
+    for cid in ids:
+        acts = move_actions(cid, names[name], where.get(cid, []))
+        if acts:
+            t.folder_actions(acts)
+        log.append(f"{name} <- {cid}")
+    return log
+
+
+def op_notify(chats: list[str], level: str) -> list[str]:
+    """Channels: all, mentions or off. Chats: off mutes, anything else unmutes."""
+    if level not in NOTIFY:
+        raise CotillaError(f"level must be one of {list(NOTIFY)}")
+    t = Teams()
+    index: dict[str, dict] | None = None
+    log = []
+    for ref in chats:
+        cid = resolve(t, ref)
+        if not cid.endswith("@thread.tacv2"):
+            t.set_property(cid, "alerts", "false" if level == "off" else "true")
+            log.append(f"chat {cid}: {'muted' if level == 'off' else 'unmuted'}")
+            continue
+        index = index or t.channels()
+        ch = index.get(cid)
+        if not ch:
+            raise CotillaError(f"{cid} is not a channel of any of your teams")
+        t.channel_notify(ch["team"], cid, ch["tenant"], NOTIFY[level])
+        log.append(f"channel {ch['teamName']}/{ch['channel']}: {level}")
+    return log
+
+
+def op_show_channel(chats: list[str]) -> list[str]:
+    """Join a standard channel that the team list hides, the way the client's 'Show' does."""
+    t = Teams()
+    log = []
+    for ref in chats:
+        cid = resolve(t, ref)
+        t.call(
+            "PUT",
+            f"/v1/threads/{quote(cid, safe='')}/members/{t.sk['me']}",
+            json={"role": "User", "interest": "Interested"},
+        )
+        t.set_property(
+            cid, "favorite", "true", {"requirePermanentJoinedState": "true"}, {"x-ms-favorite-mode": "manual"}
+        )
+        log.append(f"shown {cid}")
+    return log
+
+
+def op_channels(team: str | None = None) -> list[dict]:
+    rows = [{"id": k, **v} for k, v in Teams().channels().items()]
+    return [r for r in rows if not team or team.casefold() in r["teamName"].casefold()]
+
+
+def op_alias(set_: tuple[str, str] | None = None, unset: str | None = None) -> dict:
+    aliases = load_aliases()
+    if set_:
+        aliases[set_[0]] = set_[1]
+    if unset:
+        aliases.pop(unset, None)
+    if set_ or unset:
+        config.ALIASES.parent.mkdir(parents=True, exist_ok=True)
+        config.ALIASES.write_text(json.dumps(aliases, ensure_ascii=False, indent=2) + "\n")
+    return aliases
