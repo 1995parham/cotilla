@@ -370,3 +370,9 @@ def test_delete_prints_the_dry_run(monkeypatch, capsys):
     assert text == "DRY RUN — would delete #1 in 19:a:\n  oops\n\nre-run with --yes\n"
     text = out(monkeypatch, capsys, ["delete", "--chat", "a", "--message", "1"], delete=r | {"dryRun": False})
     assert text == "deleted #1 in 19:a:\n  oops\n"
+
+
+def test_replies_and_reply_counts(monkeypatch, capsys):
+    post = {**MESSAGE, "edited": False, "replyCount": 2}
+    text = out(monkeypatch, capsys, ["replies", "--chat", "General", "--post", "1"], replies={"messages": [post]})
+    assert text.startswith("[2026-10-01 09:30] Ada Example  #1  (2 replies)\n")

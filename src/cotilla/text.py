@@ -236,7 +236,11 @@ def mentions_of(content: str, mentions: Any) -> list[dict]:
 
 
 def post_of(m: dict, conv: str | None = None) -> str | None:
-    """The channel post a reply sits under: from its conversationLink, or from `conv` (`<id>;messageid=<post>`)."""
+    """The channel post a reply sits under: from its parentMessageId property, its conversationLink,
+    or `conv` (`<id>;messageid=<post>`); None for a post or a chat message."""
+    parent = (m.get("properties") or {}).get("parentMessageId")
+    if parent and str(parent) != m.get("id"):
+        return str(parent)
     for where in (m.get("conversationLink") or "", conv or ""):
         if ";messageid=" in where:
             return where.rsplit(";messageid=", 1)[1]
@@ -284,6 +288,7 @@ def simplify_msg(m: dict, me: str | None, conv: str | None = None) -> dict:
             "reactions": reactions,
             "mentions": mentions,
             "mentionsMe": bool(me) and any(x["mri"] == me for x in mentions),
+            "postId": post_of(m, conv),
             "link": link_of(m, conv),
         }
     )

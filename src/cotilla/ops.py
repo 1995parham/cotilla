@@ -173,11 +173,13 @@ def op_chats(unread: bool = False, kind_: str | None = None, query: str | None =
 
 
 COMPACT = ("id", "from", "created", "kind", "text", "files", "reactions")  # the fields of a compact message
+THREAD = ("postId", "replyCount")  # what a compact message of a channel keeps too, when it has them
 
 
 def shorten(m: dict, compact: bool, max_chars: int | None) -> dict:
-    """A message with only the COMPACT fields when `compact`, and its text cut to `max_chars`."""
-    out = {k: m[k] for k in COMPACT} if compact else dict(m)
+    """A message with only the COMPACT (and THREAD) fields when `compact`, and its text cut to `max_chars`."""
+    thread = {k: m[k] for k in THREAD if m.get(k) is not None}
+    out = {k: m[k] for k in COMPACT} | thread if compact else dict(m)
     text = out["text"] or ""
     if max_chars is not None and len(text) > max_chars:
         out["text"] = text[: max_chars - 1] + "…"
@@ -198,8 +200,9 @@ def op_history(
     Roster and topic events do not count towards `limit`: the history is read further back until
     `limit` messages are kept or it ends, and `more` says whether older ones remain. A deleted
     message is left out, or kept as "[deleted]" with `include_deleted`. With `compact`, a message
-    keeps only the COMPACT fields; with `max_chars`, its text is cut to that many characters, the
-    last of them "…".
+    keeps only the COMPACT and THREAD fields; with `max_chars`, its text is cut to that many
+    characters, the last of them "…". In a channel's history (not a thread's), each post gets a
+    `replyCount`: the replies to it among the messages read; a reply names its post in `postId`.
     """
     if max_chars is not None and max_chars < 1:
         raise CotillaError("max_chars must be at least 1")
@@ -222,7 +225,25 @@ def op_history(
             more = True
             break
         kept.append(m)
+    if kind({"id": cid}) == "channel" and not thread:
+        count_replies(kept)
     return {"id": cid, "messages": [shorten(m, compact, max_chars) for m in kept[::-1]], "more": more}
+
+
+def count_replies(messages: list[dict]) -> None:
+    """Give each channel post among `messages` its `replyCount`: how many of `messages` reply to it."""
+    counts: dict[str, int] = {}
+    for m in messages:
+        if m["postId"] and m["postId"] != m["id"]:
+            counts[m["postId"]] = counts.get(m["postId"], 0) + 1
+    for m in messages:
+        if not m["postId"] or m["postId"] == m["id"]:
+            m["replyCount"] = counts.get(m["id"], 0)
+
+
+def op_replies(chat: str, post: str, limit: int = 50, compact: bool = False, max_chars: int | None = None) -> dict:
+    """The replies under one channel post (its id, a message's `postId` or `id`), oldest first; see op_history."""
+    return op_history(chat, limit=limit, thread=post, compact=compact, max_chars=max_chars)
 
 
 CATCHUP_CHATS = 300  # catchup looks for unread chats among this many of the most recent

@@ -1,0 +1,49 @@
+{
+    "messages": [
+        {
+            "id": "1700000000300",
+            "messagetype": "RichText/Html",
+            "content": "<p>second reply</p>",
+            "imdisplayname": "Ada Example",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:00000000-0000-4000-8000-000000000001",
+            "originalarrivaltime": "2026-11-30T10:03:00.000Z",
+            "conversationLink": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:general@thread.tacv2;messageid=1700000000000",
+            "properties": {}
+        },
+        {
+            "id": "1700000000200",
+            "messagetype": "RichText/Html",
+            "content": "<p>a new post</p>",
+            "imdisplayname": "Ada Example",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:00000000-0000-4000-8000-000000000001",
+            "originalarrivaltime": "2026-11-30T10:02:00.000Z",
+            "conversationLink": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:general@thread.tacv2",
+            "properties": {}
+        },
+        {
+            "id": "1700000000100",
+            "messagetype": "RichText/Html",
+            "content": "<p>first reply</p>",
+            "imdisplayname": "Ada Example",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:00000000-0000-4000-8000-000000000001",
+            "originalarrivaltime": "2026-11-30T10:01:00.000Z",
+            "conversationLink": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:general@thread.tacv2",
+            "properties": {
+                "parentMessageId": "1700000000000"
+            }
+        },
+        {
+            "id": "1700000000000",
+            "messagetype": "RichText/Html",
+            "content": "<p>the post</p>",
+            "imdisplayname": "Ada Example",
+            "from": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:00000000-0000-4000-8000-000000000001",
+            "originalarrivaltime": "2026-11-30T10:00:00.000Z",
+            "conversationLink": "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:general@thread.tacv2",
+            "properties": {
+                "parentMessageId": "1700000000000"
+            }
+        }
+    ],
+    "_metadata": {}
+}

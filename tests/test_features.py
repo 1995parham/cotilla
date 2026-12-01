@@ -539,3 +539,60 @@ def test_the_delete_request(teams, http):
     http.delete(f"{MSGS}/1", status=200)
     teams.delete(PROD, "1")
     assert http.calls[0].request.method == "DELETE"
+
+
+# thread replies
+
+CHANNEL = "19:general@thread.tacv2"
+
+
+def channel_fixture(monkeypatch) -> RecordingTeams:
+    raw_messages = json.loads((FIXTURES / "channel.json").read_text())["messages"]
+    replies = [m for m in raw_messages if m["id"] in {"1700000000100", "1700000000300"}]
+    return use(
+        monkeypatch,
+        messages={CHANNEL: raw_messages[::-1], f"{CHANNEL};messageid=1700000000000": replies[::-1]},
+    )
+
+
+def test_a_channel_history_counts_the_replies_of_each_post(monkeypatch):
+    channel_fixture(monkeypatch)
+    got = ops.op_history(CHANNEL)["messages"]
+    assert [(m["id"], m["postId"], m.get("replyCount")) for m in got] == [
+        ("1700000000000", None, 2),
+        ("1700000000100", "1700000000000", None),
+        ("1700000000200", None, 0),
+        ("1700000000300", "1700000000000", None),
+    ]
+    assert got[1]["link"] == message_link(CHANNEL, "1700000000100", parent="1700000000000")
+
+
+def test_a_compact_channel_history_keeps_the_thread_fields(monkeypatch):
+    channel_fixture(monkeypatch)
+    got = ops.op_history(CHANNEL, compact=True)["messages"]
+    assert got[0] == {
+        "id": "1700000000000",
+        "from": "Ada Example",
+        "created": "2026-11-30T10:00:00.000Z",
+        "kind": "text",
+        "text": "the post",
+        "files": [],
+        "reactions": [],
+        "replyCount": 2,
+    }
+    assert got[1]["postId"] == "1700000000000"
+    assert "replyCount" not in got[1]
+
+
+def test_replies_read_the_thread_of_a_post(monkeypatch):
+    channel_fixture(monkeypatch)
+    got = ops.op_replies(CHANNEL, "1700000000000")
+    assert [m["text"] for m in got["messages"]] == ["first reply", "second reply"]
+    assert all("replyCount" not in m for m in got["messages"])
+
+
+def test_a_chat_history_has_no_reply_counts(monkeypatch):
+    use(monkeypatch, messages={PROD: [raw("1")]})
+    (m,) = ops.op_history(PROD)["messages"]
+    assert "replyCount" not in m
+    assert m["postId"] is None

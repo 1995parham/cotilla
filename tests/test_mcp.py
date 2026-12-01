@@ -112,6 +112,7 @@ TOOL_CALLS = {
     ),
     "get": ({"chat": "alerts-prod", "message": "5", "context": 2}, ("alerts-prod", "5", 2)),
     "catchup": ({"section": "On call", "per_chat": 3}, ("On call", 3, True)),
+    "replies": ({"chat": "General", "post": "5", "compact": True}, ("General", "5", 50, True, None)),
     "mentions": ({"days": 3, "limit": 5}, (3, 50, 5)),
     "search": ({"query": "disk", "limit": 10, "full": True}, ("disk", 14, 50, 10, True)),
     "sections": ({"with_chats": True}, (None, True)),
@@ -138,6 +139,7 @@ RETURNS = {
         for key in (
             "whoami",
             "get",
+            "replies",
             "history",
             "send",
             "react",
@@ -182,6 +184,7 @@ def test_readonly_registers_no_write_tools(monkeypatch):
         "waiting",
         "history",
         "get",
+        "replies",
         "mentions",
         "catchup",
         "search",
@@ -202,6 +205,7 @@ def test_every_tool_left_out_of_readonly_is_marked_as_a_write():
         "waiting",
         "history",
         "get",
+        "replies",
         "mentions",
         "catchup",
         "search",
@@ -219,7 +223,7 @@ def test_the_readonly_variable(monkeypatch, value, on):
     assert out.strip() == str(on)
 
 
-@pytest.mark.parametrize("name", ["history", "get", "mentions", "catchup", "search"])
+@pytest.mark.parametrize("name", ["history", "replies", "get", "mentions", "catchup", "search"])
 def test_message_text_is_marked_untrusted(name):
     tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
     assert "UNTRUSTED" in (tools[name].description or "")

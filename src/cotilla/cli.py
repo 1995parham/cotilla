@@ -32,6 +32,7 @@ from cotilla.ops import (
     op_picture,
     op_react,
     op_read,
+    op_replies,
     op_search,
     op_section,
     op_sections,
@@ -64,7 +65,8 @@ def print_chats(cs: list[dict]) -> None:
 
 def print_messages(o: dict) -> None:
     for m in o["messages"]:
-        print(f"[{when(m['created'])}] {m['from']}{' (edited)' if m.get('edited') else ''}  #{m['id']}")
+        replies = f"  ({m['replyCount']} replies)" if m.get("replyCount") else ""
+        print(f"[{when(m['created'])}] {m['from']}{' (edited)' if m.get('edited') else ''}  #{m['id']}{replies}")
         if m.get("subject"):
             print(f"  ## {m['subject']}")
         for line in (m["text"] or "").splitlines():
@@ -129,6 +131,10 @@ def _history(args: argparse.Namespace) -> None:
         args.json,
         print_messages,
     )
+
+
+def _replies(args: argparse.Namespace) -> None:
+    emit(op_replies(args.chat, args.post, args.limit, args.compact, args.max_chars), args.json, print_messages)
 
 
 def _get(args: argparse.Namespace) -> None:
@@ -282,6 +288,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "catchup": _catchup,
     "history": _history,
     "get": _get,
+    "replies": _replies,
     "search": _search,
     "mentions": _mentions,
     "sections": _sections,
@@ -339,6 +346,12 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--since", help="ISO date, e.g. 2026-10-01")
     s.add_argument("--limit", type=int, default=50)
     s.add_argument("--deleted", action="store_true", help="also show deleted messages, as [deleted]")
+    s.add_argument("--compact", action="store_true", help="keep only id, from, created, kind, text, files, reactions")
+    s.add_argument("--max-chars", type=int, help="cut each message's text to this many characters")
+    s = reads("replies", "the replies under one channel post, oldest first")
+    s.add_argument("--chat", required=True, help="the channel: id, alias or title substring")
+    s.add_argument("--post", required=True, help="the post's message id")
+    s.add_argument("--limit", type=int, default=50)
     s.add_argument("--compact", action="store_true", help="keep only id, from, created, kind, text, files, reactions")
     s.add_argument("--max-chars", type=int, help="cut each message's text to this many characters")
     s = reads("get", "one message by its id or its Teams link, with context")
