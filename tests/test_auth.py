@@ -375,3 +375,19 @@ def test_parallel_skype_calls_fetch_once(monkeypatch):
         t.join(2)
     assert calls == [1]
     assert got == ["fresh", "fresh"]
+
+
+@pytest.mark.parametrize("text", ['{"AccessToken": ', "\x00\xff", "[1, 2"], ids=["cut", "binary", "list"])
+def test_a_corrupt_token_cache_asks_for_a_login(text):
+    config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    config.TOKEN.write_bytes(text.encode("latin-1"))
+    with pytest.raises(CotillaError, match=r"the token cache cannot be read; run `cotilla login`$"):
+        auth.token()
+
+
+def test_login_works_over_a_corrupt_token_cache(app):
+    config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    config.TOKEN.write_text("not json")
+    app.result = {"access_token": "aad", "id_token_claims": {"preferred_username": "ada@acme.example"}}
+    assert auth.login() == "ada@acme.example"
+    assert isinstance(json.loads(config.TOKEN.read_text()), dict)

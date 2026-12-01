@@ -50,7 +50,10 @@ def _app(fresh: bool = False) -> tuple[msal.PublicClientApplication, msal.Serial
     """The MSAL app on the saved token cache, or on an empty one in memory when `fresh`."""
     cache = msal.SerializableTokenCache()
     if not fresh and config.TOKEN.exists():
-        cache.deserialize(config.TOKEN.read_text())
+        try:
+            cache.deserialize(config.TOKEN.read_text())
+        except ValueError as e:
+            raise CotillaError(f"{config.TOKEN}: the token cache cannot be read; run `cotilla login`") from e
     app = msal.PublicClientApplication(CLIENT_ID, authority=_authority(), token_cache=cache)
     return app, cache
 
