@@ -33,16 +33,50 @@ jobs:
               run: uv sync --locked
 
             - name: Run ruff (lint)
-              run: uv run ruff check .
+              run: uv run ruff check --output-format=github .
 
             - name: Run ruff (format)
               run: uv run ruff format --check .
 
             - name: Run ty (types)
-              run: uv run ty check .
+              run: uv run ty check --output-format github .
+
+    test:
+        name: test (${{ matrix.os }}, Python ${{ matrix.python }})
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, macos-latest]
+                python: ["3.12", "3.13", "3.14"]
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Install uv
+              uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+              with:
+                  enable-cache: true
+                  python-version: ${{ matrix.python }}
+
+            - name: Install dependencies
+              run: uv sync --locked
 
             - name: Run pytest with coverage
-              run: uv run pytest --cov
+              run: uv run pytest --cov --cov-report=term --cov-report=xml
 
             - name: Build the sdist and the wheel
               run: uv build
+
+            - name: Run the built wheel
+              run: uvx --from dist/*.whl cotilla --version
+
+            - name: Upload the coverage report
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: coverage-${{ matrix.os }}-${{ matrix.python }}
+                  path: coverage.xml
+                  if-no-files-found: error
