@@ -165,3 +165,9 @@ def test_the_readonly_variable(monkeypatch, value, on):
     code = "from cotilla import config; print(config.READONLY)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == str(on)
+
+
+@pytest.mark.parametrize("name", ["history", "search"])
+def test_message_text_is_marked_untrusted(name):
+    tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
+    assert "UNTRUSTED" in (tools[name].description or "")
