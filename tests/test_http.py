@@ -112,3 +112,44 @@ def test_messages_stop_at_the_limit(teams, two_pages_of_messages):
     got = teams.messages("19:alerts-prod@thread.v2", 2, None)
     assert [m["content"] for m in got] == ["<p>message 4</p>", "<p>message 5</p>"]
     assert second.call_count == 0
+
+
+def test_create_chat_reads_the_location(teams, http):
+    other = "8:orgid:00000000-0000-4000-8000-000000000001"
+    loc = f"{CHAT}/v1/threads/19%3Ame_other%40unq.gbl.spaces?view=x"
+    http.post(f"{CHAT}/v1/threads", status=201, headers={"Location": loc})
+    assert teams.create_chat(other) == "19:me_other@unq.gbl.spaces"
+    members = json.loads(http.calls[0].request.body)["members"]
+    assert [m["id"] for m in members] == ["8:orgid:me", other]
+
+
+def test_create_chat_without_a_location_raises(teams, http):
+    http.post(f"{CHAT}/v1/threads", status=201)
+    with pytest.raises(CotillaError, match="named none"):
+        teams.create_chat("8:orgid:00000000-0000-4000-8000-000000000001")
+
+
+def test_send_posts_rich_text_with_a_subject(teams, http):
+    http.post(MSGS, json={"OriginalArrivalTime": 1})
+    teams.send("19:alerts-prod@thread.v2", "<p>hi</p>", subject="Handover")
+    body = json.loads(http.calls[0].request.body)
+    assert body["content"] == "<p>hi</p>"
+    assert body["messagetype"] == "RichText/Html"
+    assert body["imdisplayname"] == "Me"
+    assert body["properties"] == {"importance": "", "subject": "Handover"}
+
+
+@pytest.mark.parametrize(("remove", "method"), [(False, "PUT"), (True, "DELETE")])
+def test_react_puts_or_deletes_the_emotions_property(teams, http, remove, method):
+    http.add(method, f"{MSGS}/1700000000005/properties", match=[matchers.query_param_matcher({"name": "emotions"})])
+    teams.react("19:alerts-prod@thread.v2", "1700000000005", "like", remove=remove)
+    emotions = json.loads(http.calls[0].request.body)["emotions"]
+    assert emotions["key"] == "like"
+    assert ("value" in emotions) is not remove
+
+
+def test_set_property_names_the_property(teams, http):
+    url = f"{CONVS}/19%3Aalerts-prod%40thread.v2/properties"
+    http.put(url, match=[matchers.query_param_matcher({"name": "alerts"})])
+    teams.set_property("19:alerts-prod@thread.v2", "alerts", "false")
+    assert json.loads(http.calls[0].request.body) == {"alerts": "false"}
