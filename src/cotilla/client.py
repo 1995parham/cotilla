@@ -1,0 +1,213 @@
+"""One HTTP session against the Teams web client's services: chatsvc, CSA, NSS and AMS."""
+
+import json
+import random
+import time
+from typing import Any
+from urllib.parse import quote, unquote
+
+import requests
+
+from cotilla import config
+from cotilla.auth import CSA_SCOPE, UIS_SCOPE, skype, token
+from cotilla.errors import CotillaError
+
+CSA_Q = {"supportsAdditionalSystemGeneratedFolders": "true", "supportsSliceItems": "true"}
+
+# AMS, the store behind inline images and group pictures. It parses a platform id out of the
+# User-Agent: a Teams desktop one with the trailing "/49" works; python-requests' default gets 400.
+AMS = "https://as-prod.asyncgw.teams.microsoft.com/v1/objects"
+AMS_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0 Teams/25060.205.3499.6849/49"
+)
+
+
+class Teams:
+    """One session against the chat service, CSA and NSS."""
+
+    def __init__(self) -> None:
+        self.sk = skype()
+        self.s = requests.Session()
+        self.s.headers["Authentication"] = f"skypetoken={self.sk['token']}"
+        self.region = self.sk["chat"].split("//")[1].split(".")[0]
+
+    # chat service
+
+    def request(self, method: str, path: str, **kw: Any) -> requests.Response:
+        url = path if path.startswith("https://") else self.sk["chat"] + path
+        r = self.s.request(method, url, timeout=60, **kw)
+        if r.status_code == 401:
+            config.SKYPE.unlink(missing_ok=True)
+            raise CotillaError("chatsvc -> HTTP 401: skype token rejected; cache dropped, try again")
+        if r.status_code >= 400:
+            raise CotillaError(f"chatsvc {method} {url} -> HTTP {r.status_code} {r.text[:300]}")
+        return r
+
+    def call(self, method: str, path: str, **kw: Any) -> dict:
+        r = self.request(method, path, **kw)
+        try:
+            return r.json() if r.content else {}
+        except ValueError:
+            return {}
+
+    def conversations(self, limit: int) -> list[dict]:
+        out: list[dict] = []
+        url: str | None = "/v1/users/ME/conversations"
+        params: dict | None = {"view": "msnp24Equivalent", "pageSize": min(limit, 200)}
+        while url and len(out) < limit:
+            data = self.call("GET", url, params=params)
+            batch = data.get("conversations", [])
+            if not batch:
+                break
+            out += batch
+            url, params = (data.get("_metadata") or {}).get("backwardLink"), None
+        return out[:limit]
+
+    def messages(self, conv: str, limit: int, since: str | None) -> list[dict]:
+        out: list[dict] = []
+        url: str | None = f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages"
+        params: dict | None = {"view": "msnp24Equivalent|supportsMessageProperties", "pageSize": 200, "startTime": 1}
+        while url and len(out) < limit:
+            data = self.call("GET", url, params=params)
+            batch = data.get("messages", [])
+            if not batch:
+                break
+            for m in batch:
+                if since and (m.get("originalarrivaltime") or "") < since:
+                    url = None
+                    break
+                out.append(m)
+            else:
+                url = (data.get("_metadata") or {}).get("backwardLink")
+            params = None
+        return list(reversed(out[:limit]))  # oldest first
+
+    def send(self, conv: str, content: str, subject: str | None = None) -> dict:
+        """Post to a chat, a channel (a new post) or a channel thread (`<channel>;messageid=<post>`)."""
+        props = {"importance": "", **({"subject": subject} if subject else {})}
+        body = {
+            "content": content,
+            "messagetype": "RichText/Html",
+            "contenttype": "text",
+            "clientmessageid": str(random.randrange(10**18, 10**19)),
+            "imdisplayname": self.sk.get("name") or "",
+            "properties": props,
+        }
+        return self.call("POST", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages", json=body)
+
+    def set_property(
+        self, conv: str, name: str, value: str, params: dict | None = None, headers: dict | None = None
+    ) -> None:
+        self.call(
+            "PUT",
+            f"/v1/users/ME/conversations/{quote(conv, safe='')}/properties",
+            params={"name": name, **(params or {})},
+            json={name: value},
+            headers=headers or {},
+        )
+
+    def react(self, conv: str, message: str, key: str, remove: bool = False) -> None:
+        """Add or take back the user's reaction: the message property `emotions`."""
+        path = f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}/properties"
+        body = {"emotions": {"key": key} if remove else {"key": key, "value": int(time.time() * 1000)}}
+        self.call("DELETE" if remove else "PUT", path, params={"name": "emotions"}, json=body)
+
+    def create_chat(self, other: str) -> str:
+        """The one-on-one thread with `other` (an MRI), created when it does not exist yet."""
+        body = {
+            "members": [{"id": self.sk["me"], "role": "Admin"}, {"id": other, "role": "Admin"}],
+            "properties": {
+                "threadType": "chat",
+                "chatFilesIndexId": "2",
+                "fixedRoster": "true",
+                "uniquerosterthread": "true",
+            },
+        }
+        r = self.request("POST", "/v1/threads", json=body)
+        location = r.headers.get("Location") or ""
+        if "/threads/" not in location:
+            raise CotillaError(f"chatsvc created a thread but named none (Location: {location!r})")
+        return unquote(location.rsplit("/threads/", 1)[1].split("?")[0])
+
+    def set_picture(self, conv: str, url: str) -> None:
+        self.call(
+            "PUT",
+            f"/v1/threads/{quote(conv, safe='')}/properties",
+            params={"name": "picture"},
+            json={"picture": f"URL@{url}"},
+        )
+
+    # AMS: inline images and group pictures
+
+    def ams_upload(self, conv: str, data: bytes, ctype: str, kind: str, content: str, view: str) -> str:
+        """Upload `data` readable by `conv`'s members; the URL of `view` once AMS has made it."""
+        h = {"Authorization": f"skype_token {self.sk['token']}", "User-Agent": AMS_UA}
+        r = requests.post(AMS + "/", headers=h, json={"type": kind, "permissions": {conv: ["read"]}}, timeout=60)
+        if r.status_code >= 300:
+            raise CotillaError(f"ams create {kind} -> HTTP {r.status_code} {r.text[:300]}")
+        oid = r.json()["id"]
+        r = requests.put(f"{AMS}/{oid}/content/{content}", headers={**h, "Content-Type": ctype}, data=data, timeout=120)
+        if r.status_code >= 300:
+            raise CotillaError(f"ams upload {oid} -> HTTP {r.status_code} {r.text[:300]}")
+        for _ in range(30):
+            st = requests.get(f"{AMS}/{oid}/views/{view}/status", headers=h, timeout=30)
+            if st.ok and st.json().get("view_state") == "ready":
+                return f"{AMS}/{oid}/views/{view}"
+            time.sleep(1)
+        raise CotillaError(f"ams {oid}: view {view} not ready after 30 s")
+
+    # CSA: sidebar sections and the teams list
+
+    def csa(self, method: str, api: str, body: dict | None = None) -> dict:
+        url = f"https://teams.microsoft.com/api/csa/{self.region}/api/{api}"
+        h = {"Authorization": f"Bearer {token(CSA_SCOPE)['access_token']}", "Content-Type": "application/json"}
+        r = requests.request(
+            method, url, params=CSA_Q, headers=h, data=None if body is None else json.dumps(body), timeout=60
+        )
+        if r.status_code >= 300:
+            try:
+                err = r.json().get("error") or r.text[:300]
+            except ValueError:
+                err = r.text[:300]
+            raise CotillaError(f"csa {method} {api} -> HTTP {r.status_code} {err}")
+        return r.json() if r.content else {}
+
+    def folders(self) -> dict:
+        return self.csa("GET", "v1/teams/users/me/conversationFolders")
+
+    def folder_actions(self, actions: list[dict], **extra: Any) -> dict:
+        version = self.folders()["folderHierarchyVersion"]
+        body = {"folderHierarchyVersion": version, **dict.fromkeys(CSA_Q, True), **extra, "actions": actions}
+        return self.csa("POST", "v1/teams/users/me/conversationFolders", body)
+
+    def channels(self) -> dict[str, dict]:
+        d = self.csa("GET", "v2/teams/users/me?isPrefetch=false&enableMembershipSummary=true")
+        out = {}
+        for t in d.get("teams", []):
+            for c in t.get("channels", []):
+                out[c["id"]] = {
+                    "team": t["id"],
+                    "tenant": t.get("tenantId"),
+                    "teamName": t["displayName"],
+                    "channel": c["displayName"],
+                    "member": bool(c.get("isMember")),
+                }
+        return out
+
+    # NSS: channel notifications
+
+    def channel_notify(self, team: str, channel: str, tenant: str, body: dict) -> None:
+        if not self.sk.get("nss"):
+            raise CotillaError("no notification service in this tenant's region list")
+        url = (
+            f"{self.sk['nss']}/v1/me/notificationSettings/team/{quote(team, safe='')}/channel/{quote(channel, safe='')}"
+        )
+        h = {
+            "Authorization": f"Bearer {token(UIS_SCOPE)['access_token']}",
+            "X-Skypetoken": self.sk["token"],
+            "Content-Type": "application/json;charset=UTF-8",
+        }
+        r = requests.post(url, params={"threadTenantId": tenant}, headers=h, data=json.dumps(body), timeout=60)
+        if r.status_code >= 300:
+            raise CotillaError(f"nss {channel} -> HTTP {r.status_code} {r.text[:300]}")
