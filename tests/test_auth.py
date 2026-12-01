@@ -5,7 +5,7 @@ import json
 
 import msal
 
-import cotilla as c
+from cotilla import auth
 
 
 class FakeCache(msal.SerializableTokenCache):
@@ -24,8 +24,8 @@ def id_token(claims):
 
 def test_cached_name_skips_corrupt_id_tokens():
     cache = FakeCache("no-dots", "a.!!!.b", id_token({"name": "Ada Lovelace"}))
-    assert c._cached_name(cache, {"home_account_id": "x"}) == "Ada Lovelace"
+    assert auth._cached_name(cache, {"home_account_id": "x"}) == "Ada Lovelace"
 
 
 def test_cached_name_without_a_usable_token():
-    assert c._cached_name(FakeCache("broken"), {"home_account_id": "x"}) is None
+    assert auth._cached_name(FakeCache("broken"), {"home_account_id": "x"}) is None
