@@ -5,6 +5,7 @@ import json
 import pytest
 
 import cotilla as c
+from cotilla import config
 from cotilla.errors import CotillaError
 
 
@@ -22,7 +23,7 @@ class FakeTeams:
 def groups(tmp_path, monkeypatch):
     path = tmp_path / "groups.json"
     path.write_text(json.dumps({"on-call": ["handover", "19:broken@thread.v2", "nobody"]}))
-    monkeypatch.setattr(c, "GROUPS", path)
+    monkeypatch.setattr(config, "GROUPS", path)
     fake = FakeTeams()
     monkeypatch.setattr(c, "Teams", lambda: fake)
 
@@ -39,11 +40,11 @@ def test_load_groups_rejects_a_bad_shape(tmp_path):
     path = tmp_path / "g.json"
     path.write_text(json.dumps({"on-call": "not a list"}))
     with pytest.raises(CotillaError):
-        c.load_groups(path)
+        config.load_groups(path)
 
 
 def test_load_groups_missing_file_is_empty(tmp_path):
-    assert c.load_groups(tmp_path / "none.json") == {}
+    assert config.load_groups(tmp_path / "none.json") == {}
 
 
 def test_unknown_group(groups):

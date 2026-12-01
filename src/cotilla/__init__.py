@@ -16,12 +16,8 @@ client itself speaks:
 These are the endpoints of the Teams web client, not a published API: they can
 change without notice. Use cotilla on your own account only.
 
-Configuration is environment only; nothing personal lives in this file:
-
-    COTILLA_TOKEN    MSAL token cache: the login (default ~/.config/cotilla/token.json)
-    COTILLA_ALIASES  JSON map of short names to conversation ids (default ~/.config/cotilla/aliases.json)
-    COTILLA_GROUPS   JSON map of group names to lists of chats, for broadcast (default ~/.config/cotilla/groups.json)
-    COTILLA_TENANT   tenant id or domain to sign in to (default "organizations")
+Configuration is environment only, and nothing personal lives in the code: `cotilla.config`
+lists the variables.
 
 Keep COTILLA_TOKEN out of any public repository: it is a refresh token for the
 whole account. Sends, reactions and group pictures are dry runs unless --yes
@@ -32,7 +28,6 @@ import argparse
 import base64
 import html
 import json
-import os
 import random
 import re
 import sys
@@ -48,6 +43,8 @@ import markdown
 import msal
 import requests
 
+from cotilla import config
+from cotilla.config import load_aliases, load_groups
 from cotilla.errors import CotillaError
 
 __version__ = version("cotilla")
@@ -58,14 +55,6 @@ CSA_SCOPE = "https://chatsvcagg.teams.microsoft.com/.default"
 UIS_SCOPE = "https://uis.teams.microsoft.com/.default"
 AUTHZ = "https://teams.microsoft.com/api/authsvc/v1.0/authz"
 CSA_Q = {"supportsAdditionalSystemGeneratedFolders": "true", "supportsSliceItems": "true"}
-
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "cotilla"
-STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "cotilla"
-TOKEN = Path(os.environ.get("COTILLA_TOKEN", CONFIG / "token.json")).expanduser()
-ALIASES = Path(os.environ.get("COTILLA_ALIASES", CONFIG / "aliases.json")).expanduser()
-GROUPS = Path(os.environ.get("COTILLA_GROUPS", CONFIG / "groups.json")).expanduser()
-TENANT = os.environ.get("COTILLA_TENANT", "organizations")
-SKYPE = STATE / "skype.json"
 
 # Channel notification levels, in the body NSS takes (values: BannerAndFeed, Banner, Feed, Off).
 NOTIFY = {
@@ -96,19 +85,19 @@ OID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 def _app() -> tuple[msal.PublicClientApplication, msal.SerializableTokenCache]:
     cache = msal.SerializableTokenCache()
-    if TOKEN.exists():
-        cache.deserialize(TOKEN.read_text())
+    if config.TOKEN.exists():
+        cache.deserialize(config.TOKEN.read_text())
     app = msal.PublicClientApplication(
-        CLIENT_ID, authority=f"https://login.microsoftonline.com/{TENANT}", token_cache=cache
+        CLIENT_ID, authority=f"https://login.microsoftonline.com/{config.TENANT}", token_cache=cache
     )
     return app, cache
 
 
 def _save(cache: msal.SerializableTokenCache) -> None:
     if cache.has_state_changed:
-        TOKEN.parent.mkdir(parents=True, exist_ok=True)
-        TOKEN.write_text(cache.serialize())
-        TOKEN.chmod(0o600)
+        config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+        config.TOKEN.write_text(cache.serialize())
+        config.TOKEN.chmod(0o600)
 
 
 def token(scope: str = SKYPE_SCOPE) -> dict:
@@ -155,8 +144,8 @@ def authz() -> dict:
 
 def skype() -> dict:
     """{token, chat, me, name, upn, nss}: the skype token and regional services, cached until near expiry."""
-    if SKYPE.exists():
-        s = json.loads(SKYPE.read_text())
+    if config.SKYPE.exists():
+        s = json.loads(config.SKYPE.read_text())
         if s.get("expires", 0) > time.time() + 300 and "nss" in s:
             return s
     data = authz()
@@ -173,15 +162,15 @@ def skype() -> dict:
         "name": claims.get("name"),
         "upn": claims.get("preferred_username"),
     }
-    STATE.mkdir(parents=True, exist_ok=True)
-    SKYPE.write_text(json.dumps(s, indent=2) + "\n")
-    SKYPE.chmod(0o600)
+    config.STATE.mkdir(parents=True, exist_ok=True)
+    config.SKYPE.write_text(json.dumps(s, indent=2) + "\n")
+    config.SKYPE.chmod(0o600)
     return s
 
 
 def login() -> str:
-    TOKEN.unlink(missing_ok=True)
-    SKYPE.unlink(missing_ok=True)
+    config.TOKEN.unlink(missing_ok=True)
+    config.SKYPE.unlink(missing_ok=True)
     app, cache = _app()
     flow = app.initiate_device_flow(scopes=[SKYPE_SCOPE])
     if "user_code" not in flow:
@@ -212,7 +201,7 @@ class Teams:
         url = path if path.startswith("https://") else self.sk["chat"] + path
         r = self.s.request(method, url, timeout=60, **kw)
         if r.status_code == 401:
-            SKYPE.unlink(missing_ok=True)
+            config.SKYPE.unlink(missing_ok=True)
             raise CotillaError("chatsvc -> HTTP 401: skype token rejected; cache dropped, try again")
         if r.status_code >= 400:
             raise CotillaError(f"chatsvc {method} {url} -> HTTP {r.status_code} {r.text[:300]}")
@@ -595,21 +584,6 @@ def thread_id(conv: str, thread: str | None) -> str:
     return f"{conv};messageid={thread}" if thread else conv
 
 
-def load_aliases() -> dict:
-    return json.loads(ALIASES.read_text()) if ALIASES.exists() else {}
-
-
-def load_groups(path: Path | None = None) -> dict[str, list[str]]:
-    """{group: [chat reference, ...]}; a reference is an id, an alias or a title, as for --chat."""
-    path = path or GROUPS
-    if not path.exists():
-        return {}
-    data = json.loads(path.read_text())
-    if not isinstance(data, dict) or not all(isinstance(v, list) for v in data.values()):
-        raise CotillaError(f"{path}: expected an object of group name -> list of chats")
-    return data
-
-
 # ---------------------------------------------------------------- operations (shared by CLI and MCP)
 
 
@@ -777,7 +751,7 @@ def op_broadcast(group: str, text: str, yes: bool = False, subject: str | None =
     """Send one message to every chat and channel of a group. One failure does not stop the others."""
     groups = load_groups()
     if group not in groups:
-        raise CotillaError(f"no group {group!r}; groups: {', '.join(sorted(groups)) or 'none'} ({GROUPS})")
+        raise CotillaError(f"no group {group!r}; groups: {', '.join(sorted(groups)) or 'none'} ({config.GROUPS})")
     t = Teams()
     content = body_html(text, raw_html)
     targets: list[dict[str, Any]] = []
@@ -905,8 +879,8 @@ def op_alias(set_: tuple[str, str] | None = None, unset: str | None = None) -> d
     if unset:
         aliases.pop(unset, None)
     if set_ or unset:
-        ALIASES.parent.mkdir(parents=True, exist_ok=True)
-        ALIASES.write_text(json.dumps(aliases, ensure_ascii=False, indent=2) + "\n")
+        config.ALIASES.parent.mkdir(parents=True, exist_ok=True)
+        config.ALIASES.write_text(json.dumps(aliases, ensure_ascii=False, indent=2) + "\n")
     return aliases
 
 
@@ -1074,8 +1048,8 @@ def run(args: argparse.Namespace) -> None:  # noqa: C901 - one dispatch table, k
     if c == "login":
         print(f"logged in as {login()}")
     elif c == "logout":
-        TOKEN.unlink(missing_ok=True)
-        SKYPE.unlink(missing_ok=True)
+        config.TOKEN.unlink(missing_ok=True)
+        config.SKYPE.unlink(missing_ok=True)
         print("removed the token caches")
     elif c == "mcp":
         build_server().run("stdio")
