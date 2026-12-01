@@ -1,9 +1,18 @@
 """Fixtures every test gets: no test may touch the real account, the real home folder or the network."""
 
+import json
+import time
+from typing import Any
+
 import pytest
 import responses
 
-from cotilla import config
+from cotilla import config, ops
+from cotilla.client import Teams
+
+CHAT = "https://emea.ng.msg.teams.microsoft.com"
+NSS = "https://teams.microsoft.com/api/mt/part/emea-02"
+ME = "8:orgid:me"
 
 ENV = ("COTILLA_TOKEN", "COTILLA_ALIASES", "COTILLA_GROUPS", "COTILLA_TENANT")
 
@@ -43,3 +52,106 @@ def http():
     """
     with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
         yield mock
+
+
+def skype_cache(**over: Any) -> dict:
+    """A skype.json as cotilla writes it, fresh for an hour."""
+    return {
+        "token": "skype-token",
+        "expires": time.time() + 3600,
+        "chat": CHAT,
+        "nss": NSS,
+        "me": ME,
+        "name": "Me",
+        "upn": "me@acme.example",
+        **over,
+    }
+
+
+@pytest.fixture
+def teams() -> Teams:
+    """A real Teams session on a fresh cached skype token: its requests go to the `http` fixture."""
+    config.STATE.mkdir(parents=True, exist_ok=True)
+    config.SKYPE.write_text(json.dumps(skype_cache()))
+    return Teams()
+
+
+class RecordingTeams:
+    """A fake Teams session for the operations: reads come from the given data, writes go to `calls`.
+
+    Each write appends `(method name, *arguments)`, so a test can assert exactly what would be sent.
+    """
+
+    def __init__(
+        self,
+        conversations: list[dict] | None = None,
+        messages: dict[str, list[dict]] | None = None,
+        folders: dict | None = None,
+        channels: dict[str, dict] | None = None,
+    ) -> None:
+        self.sk = skype_cache()
+        self.region = "emea"
+        self.calls: list[tuple] = []
+        self._conversations = conversations or []
+        self._messages = messages or {}
+        self._folders = folders or {"folderHierarchyVersion": 1, "conversationFolders": []}
+        self._channels = channels or {}
+
+    # reads
+
+    def conversations(self, limit: int) -> list[dict]:
+        return self._conversations[:limit]
+
+    def messages(self, conv: str, limit: int, since: str | None) -> list[dict]:
+        msgs = [m for m in self._messages.get(conv, []) if not since or m.get("originalarrivaltime", "") >= since]
+        return msgs[-limit:]
+
+    def folders(self) -> dict:
+        return self._folders
+
+    def channels(self) -> dict[str, dict]:
+        return self._channels
+
+    # writes
+
+    def call(self, method: str, path: str, **kw: Any) -> dict:
+        self.calls.append(("call", method, path, kw))
+        return {}
+
+    def send(self, conv: str, content: str, subject: str | None = None) -> dict:
+        self.calls.append(("send", conv, content, subject))
+        return {"OriginalArrivalTime": 1}
+
+    def set_property(
+        self, conv: str, name: str, value: str, params: dict | None = None, headers: dict | None = None
+    ) -> None:
+        self.calls.append(("set_property", conv, name, value))
+
+    def react(self, conv: str, message: str, key: str, remove: bool = False) -> None:
+        self.calls.append(("react", conv, message, key, remove))
+
+    def create_chat(self, other: str) -> str:
+        self.calls.append(("create_chat", other))
+        return f"19:me_{other.rsplit(':', 1)[-1]}@unq.gbl.spaces"
+
+    def set_picture(self, conv: str, url: str) -> None:
+        self.calls.append(("set_picture", conv, url))
+
+    def ams_upload(self, conv: str, data: bytes, ctype: str, kind: str, content: str, view: str) -> str:
+        self.calls.append(("ams_upload", conv, ctype, kind))
+        return f"https://ams.example/{kind}/{view}"
+
+    def folder_actions(self, actions: list[dict], **extra: Any) -> dict:
+        self.calls.append(("folder_actions", actions, extra))
+        return {}
+
+    def channel_notify(self, team: str, channel: str, tenant: str, body: dict) -> None:
+        self.calls.append(("channel_notify", team, channel, tenant, body))
+
+
+@pytest.fixture
+def recording(monkeypatch) -> RecordingTeams:
+    """A RecordingTeams that every operation in cotilla.ops opens instead of a real session."""
+    fake = RecordingTeams()
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    return fake
