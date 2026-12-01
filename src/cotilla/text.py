@@ -217,14 +217,51 @@ def media_text(k: str, content: str, card: list[str], files: list) -> str:
     return shown.get(k, f"[{k}]")
 
 
+# The roster, topic and other control events of a thread, by the last part of their message type,
+# as a person reads them; their content is XML (<addmember>…</addmember>), never something to show.
+EVENTS = {
+    "AddMember": "members added",
+    "DeleteMember": "members removed",
+    "MemberJoined": "member joined",
+    "MemberLeft": "member left",
+    "TopicUpdate": "topic changed",
+    "HistoryDisclosedUpdate": "chat history shared",
+    "PictureUpdate": "picture changed",
+    "JoiningEnabledUpdate": "join link changed",
+}
+CONTROL = ("ThreadActivity/", "Control/")
+
+
+def event_text(mtype: str | None) -> str | None:
+    """A short text for a control event, such as "[members added]"; None for a message people wrote."""
+    mtype = mtype or ""
+    name = mtype.rsplit("/", 1)[-1]
+    if not mtype.startswith(CONTROL) and name not in EVENTS:
+        return None
+    words = EVENTS.get(name) or re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).lower() or "event"
+    return f"[{words}]"
+
+
+def preview_of(m: dict) -> str:
+    """The text of a conversation's last message: a control event as `event_text`, a call as `call_text`."""
+    mtype = m.get("messagetype") or ""
+    if event := event_text(mtype):
+        return event
+    if mtype.startswith("Event/Call"):
+        return call_text(m.get("content") or "")
+    return text_of(m.get("content"), mtype)
+
+
 def kind_and_text(
     mtype: str, content: str, text: str, card: list[str], files: list, images: list[str]
 ) -> tuple[str, str]:
     """(kind, text) of a message: what it is, and a text that says so when it has none of its own.
 
-    kind is text, image, file, card, call, recording or media:<subtype>. A card's text comes after
-    the message's own text.
+    kind is text, image, file, card, call, recording, event (a roster or topic change) or
+    media:<subtype>. A card's text comes after the message's own text.
     """
+    if event := event_text(mtype):
+        return "event", event
     if mtype.startswith("Event/Call"):
         return "call", call_text(content)
     sub = mtype.removeprefix("RichText/")
@@ -474,7 +511,7 @@ def summarise(conv: dict, me: str | None, names: dict[str, str] | None = None) -
             "last": last_ts,
             "lastFrom": last.get("imdisplayname"),
             "lastMine": bool(last) and is_mine(last, me),
-            "lastText": text_of(last.get("content"), last.get("messagetype")),
+            "lastText": preview_of(last) if last else "",
             "unread": bool(last_ms and last_ms > read_ms and not is_mine(last, me)),
             "muted": props.get("alerts") == "false",
             "lastId": last.get("id"),

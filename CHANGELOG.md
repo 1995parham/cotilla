@@ -36,6 +36,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - Time windows compare instants in UTC, so a message near the edge is never lost to a time zone.
 - `waiting` recognises your own last message by your account id, not your display name.
 - `catchup` shows a Workflows alert as text, as `history` does: a card text, a plain-text body or a body escaped twice that holds HTML is read as HTML, and a list in it keeps one item a line.
+- `chats` previews a roster, topic or other control event as a short text such as `[members added]` or `[topic changed]`, never as its XML, and prints no empty sender before it.
 - A message's text has no line of only spaces: Windows line ends are read, and at most one blank line separates its paragraphs.
 
 ### Security

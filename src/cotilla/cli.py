@@ -58,8 +58,9 @@ def print_chats(cs: list[dict]) -> None:
     for x in cs:
         dot = "●" if x["unread"] else " "
         preview = (x["lastText"] or "").replace("\n", " ")[:90]
+        said = f"{x['lastFrom']}: {preview}" if x["lastFrom"] else preview
         print(
-            f"{dot} {when(x['last'])}  {x['title']}  [{x['kind']}]\n    {x['id']}\n    {x['lastFrom'] or ''}: {preview}"
+            f"{dot} {when(x['last'])}  {x['title']}  [{x['kind']}]\n    {x['id']}" + (f"\n    {said}" if said else "")
         )
 
 

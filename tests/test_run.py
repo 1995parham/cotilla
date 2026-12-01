@@ -60,7 +60,7 @@ def test_chats(monkeypatch, capsys):
 def test_waiting_prints_a_chat_with_no_text(monkeypatch, capsys):
     quiet = {**CHAT, "unread": False, "last": None, "lastFrom": None, "lastText": None}
     assert out(monkeypatch, capsys, ["waiting"], waiting=[quiet]) == (
-        "  ?  alerts-prod  [group]\n    19:alerts-prod@thread.v2\n    : \n"
+        "  ?  alerts-prod  [group]\n    19:alerts-prod@thread.v2\n"
     )
 
 

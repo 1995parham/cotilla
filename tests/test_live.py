@@ -129,3 +129,67 @@ def test_catchup_shows_an_alert_as_history_does(monkeypatch, capsys):
 
 def test_plain_text_that_only_mentions_a_tag_is_kept():
     assert text.text_of("use <p> for a paragraph", "Text") == "use <p> for a paragraph"
+
+
+# chats: the preview of a control event
+
+INITIATOR = "8:orgid:00000000-0000-4000-8000-000000000012"
+ADD_MEMBER = (
+    f"<addmember><eventtime>1796099481371</eventtime><initiator>{INITIATOR}</initiator>"
+    f"<target>{ADA}</target><detailedtargetinfo><id>{ADA}</id><friendlyname>Ada Example</friendlyname>"
+    "</detailedtargetinfo></addmember>"
+)
+
+
+def event(mtype: str, content: str) -> dict:
+    """A control event as the last message of a conversation: from the thread, with no sender name."""
+    return {
+        "id": "1796099481371",
+        "from": f"{CHAT}/v1/users/ME/contacts/{GROUP}",
+        "originalarrivaltime": "2026-11-30T10:00:00.000Z",
+        "messagetype": mtype,
+        "contenttype": "text",
+        "content": content,
+    }
+
+
+@pytest.mark.parametrize(
+    ("mtype", "content", "shown"),
+    [
+        ("ThreadActivity/AddMember", ADD_MEMBER, "[members added]"),
+        ("ThreadActivity/DeleteMember", "<deletemember><eventtime>1</eventtime></deletemember>", "[members removed]"),
+        ("ThreadActivity/TopicUpdate", "<topicupdate><value>Ops</value></topicupdate>", "[topic changed]"),
+        ("ThreadActivity/HistoryDisclosedUpdate", "<historydisclosedupdate/>", "[chat history shared]"),
+        ("ThreadActivity/TabUpdated", "<tabupdated/>", "[tab updated]"),
+        ("AddMember", ADD_MEMBER, "[members added]"),
+        ("Control/Typing", "", "[typing]"),
+    ],
+)
+def test_a_control_event_gets_a_short_preview(mtype, content, shown):
+    conv = {"id": GROUP, "threadProperties": {"topic": "ops"}, "lastMessage": event(mtype, content)}
+    row = text.summarise(conv, ME)
+    assert row["lastText"] == shown
+    assert row["lastFrom"] is None
+
+
+def test_chats_prints_an_event_without_xml_or_an_empty_sender(monkeypatch, capsys):
+    conv = {
+        "id": GROUP,
+        "threadProperties": {"topic": "ops"},
+        "lastMessage": event("ThreadActivity/AddMember", ADD_MEMBER),
+    }
+    use(monkeypatch, conversations=[conv])
+    cli.main(["chats"])
+    out = capsys.readouterr().out
+    assert "<addmember>" not in out
+    assert out.splitlines()[-1] == "    [members added]"
+
+
+def test_an_event_in_history_is_an_event():
+    row = text.simplify_msg(event("ThreadActivity/AddMember", ADD_MEMBER), ME)
+    assert (row["kind"], row["text"]) == ("event", "[members added]")
+
+
+def test_a_call_preview_is_the_call():
+    conv = {"id": GROUP, "lastMessage": event("Event/Call", '<partlist type="started"/>')}
+    assert text.summarise(conv, ME)["lastText"] == "[call started]"
