@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
+import requests
 from responses import matchers
 
 from cotilla import client, config
@@ -315,3 +316,43 @@ def test_set_picture_points_at_the_ams_url(teams, http):
     http.put(f"{CHAT}/v1/threads/19%3Aalerts-prod%40thread.v2/properties")
     teams.set_picture("19:alerts-prod@thread.v2", f"{AMS}/x/views/avatar_fullsize")
     assert json.loads(http.calls[0].request.body) == {"picture": f"URL@{AMS}/x/views/avatar_fullsize"}
+
+
+# network failures: no answer at all becomes a CotillaError that names only the method and the host
+
+
+def test_a_chatsvc_timeout_names_the_host(teams, http):
+    http.get(CONVS, body=requests.Timeout("read timed out: skypetoken=secret"))
+    with pytest.raises(CotillaError, match=r"^GET emea\.ng\.msg\.teams\.microsoft\.com: Timeout$"):
+        teams.call("GET", "/v1/users/ME/conversations")
+
+
+def test_an_unregistered_route_is_a_connection_error(teams):
+    with pytest.raises(CotillaError, match=r"^GET emea\.ng\.msg\.teams\.microsoft\.com: ConnectionError$"):
+        teams.call("GET", "/v1/users/ME/conversations")
+
+
+@pytest.mark.usefixtures("scoped")
+def test_a_csa_connection_error(teams, http):
+    http.get(f"{CSA}/v1/teams/users/me/conversationFolders", body=requests.ConnectionError("reset"))
+    with pytest.raises(CotillaError, match=r"^GET teams\.microsoft\.com: ConnectionError$"):
+        teams.folders()
+
+
+@pytest.mark.usefixtures("scoped")
+def test_an_nss_connection_error(teams, http):
+    http.post(NSS_CHANNEL, body=requests.ConnectionError("reset"))
+    with pytest.raises(CotillaError, match=r"^POST teams\.microsoft\.com: ConnectionError$"):
+        teams.channel_notify("19:team@thread.tacv2", "19:general@thread.tacv2", "t", {})
+
+
+@pytest.mark.parametrize(("answered", "method"), [(0, "POST"), (1, "PUT"), (2, "GET")])
+def test_an_ams_connection_error(teams, http, sleeps, answered, method):
+    """AMS answers the first `answered` steps; the next one never gets a reply."""
+    http.post(f"{AMS}/", json={"id": "0-weu-d1-abc"})
+    http.put(f"{AMS}/0-weu-d1-abc/content/imgpsh")
+    for call in http.registered()[answered:]:
+        http.remove(call)
+    with pytest.raises(CotillaError, match=rf"^{method} as-prod\.asyncgw\.teams\.microsoft\.com: ConnectionError$"):
+        teams.ams_upload("19:alerts-prod@thread.v2", b"png", "image/png", "pish/image", "imgpsh", "imgo")
+    assert sleeps == []

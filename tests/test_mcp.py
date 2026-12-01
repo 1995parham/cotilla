@@ -71,3 +71,11 @@ def test_a_wrapped_tool_keeps_its_schema():
     assert (tools["history"].description or "").startswith("Messages of one conversation")
     assert set(tools["history"].input_schema["properties"]) == {"chat", "since", "limit", "thread"}
     assert tools["history"].input_schema["required"] == ["chat"]
+
+
+@pytest.mark.usefixtures("teams")
+def test_request_exception_becomes_tool_error():
+    """The network guard refuses the conversations request; the client reads which host failed."""
+    result = call("chats")
+    assert result.is_error
+    assert "GET emea.ng.msg.teams.microsoft.com: ConnectionError" in text(result)

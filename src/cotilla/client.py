@@ -10,7 +10,7 @@ import requests
 
 from cotilla import config
 from cotilla.auth import CSA_SCOPE, UIS_SCOPE, skype, token
-from cotilla.errors import CotillaError
+from cotilla.errors import CotillaError, network
 
 CSA_Q = {"supportsAdditionalSystemGeneratedFolders": "true", "supportsSliceItems": "true"}
 
@@ -36,7 +36,8 @@ class Teams:
 
     def request(self, method: str, path: str, **kw: Any) -> requests.Response:
         url = path if path.startswith("https://") else self.sk["chat"] + path
-        r = self.s.request(method, url, timeout=60, **kw)
+        with network(method, url):
+            r = self.s.request(method, url, timeout=60, **kw)
         if r.status_code == 401:
             config.SKYPE.unlink(missing_ok=True)
             raise CotillaError("chatsvc -> HTTP 401: skype token rejected; cache dropped, try again")
@@ -143,15 +144,20 @@ class Teams:
     def ams_upload(self, conv: str, data: bytes, ctype: str, kind: str, content: str, view: str) -> str:
         """Upload `data` readable by `conv`'s members; the URL of `view` once AMS has made it."""
         h = {"Authorization": f"skype_token {self.sk['token']}", "User-Agent": AMS_UA}
-        r = requests.post(AMS + "/", headers=h, json={"type": kind, "permissions": {conv: ["read"]}}, timeout=60)
+        with network("POST", AMS):
+            r = requests.post(AMS + "/", headers=h, json={"type": kind, "permissions": {conv: ["read"]}}, timeout=60)
         if r.status_code >= 300:
             raise CotillaError(f"ams create {kind} -> HTTP {r.status_code} {r.text[:300]}")
         oid = r.json()["id"]
-        r = requests.put(f"{AMS}/{oid}/content/{content}", headers={**h, "Content-Type": ctype}, data=data, timeout=120)
+        with network("PUT", AMS):
+            r = requests.put(
+                f"{AMS}/{oid}/content/{content}", headers={**h, "Content-Type": ctype}, data=data, timeout=120
+            )
         if r.status_code >= 300:
             raise CotillaError(f"ams upload {oid} -> HTTP {r.status_code} {r.text[:300]}")
         for _ in range(30):
-            st = requests.get(f"{AMS}/{oid}/views/{view}/status", headers=h, timeout=30)
+            with network("GET", AMS):
+                st = requests.get(f"{AMS}/{oid}/views/{view}/status", headers=h, timeout=30)
             if st.ok and st.json().get("view_state") == "ready":
                 return f"{AMS}/{oid}/views/{view}"
             time.sleep(1)
@@ -162,9 +168,10 @@ class Teams:
     def csa(self, method: str, api: str, body: dict | None = None) -> dict:
         url = f"https://teams.microsoft.com/api/csa/{self.region}/api/{api}"
         h = {"Authorization": f"Bearer {token(CSA_SCOPE)['access_token']}", "Content-Type": "application/json"}
-        r = requests.request(
-            method, url, params=CSA_Q, headers=h, data=None if body is None else json.dumps(body), timeout=60
-        )
+        with network(method, url):
+            r = requests.request(
+                method, url, params=CSA_Q, headers=h, data=None if body is None else json.dumps(body), timeout=60
+            )
         if r.status_code >= 300:
             try:
                 data = r.json()
@@ -209,6 +216,7 @@ class Teams:
             "X-Skypetoken": self.sk["token"],
             "Content-Type": "application/json;charset=UTF-8",
         }
-        r = requests.post(url, params={"threadTenantId": tenant}, headers=h, data=json.dumps(body), timeout=60)
+        with network("POST", url):
+            r = requests.post(url, params={"threadTenantId": tenant}, headers=h, data=json.dumps(body), timeout=60)
         if r.status_code >= 300:
             raise CotillaError(f"nss {channel} -> HTTP {r.status_code} {r.text[:300]}")
