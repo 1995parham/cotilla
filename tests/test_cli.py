@@ -10,6 +10,7 @@ import asyncio
 import pytest
 
 import cotilla as c
+from cotilla import server
 
 MINIMAL = {
     "login": [],
@@ -66,7 +67,7 @@ def test_notify_levels_match_the_table():
 
 
 def test_mcp_tools():
-    tools = asyncio.run(c.build_server().list_tools())
+    tools = asyncio.run(server.build_server().list_tools())
     names = {t.name for t in tools}
     assert names == {
         "whoami",
@@ -97,7 +98,7 @@ def test_mcp_tools():
 
 
 def test_mcp_tool_annotations():
-    tools = {t.name: t for t in asyncio.run(c.build_server().list_tools())}
+    tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
     assert tools["history"].annotations.read_only_hint is True
     assert tools["send"].annotations.read_only_hint is False
     assert tools["send"].annotations.open_world_hint is True
@@ -116,3 +117,8 @@ def test_react_defaults_to_like():
 def test_send_takes_several_images():
     args = c.build_parser().parse_args(["send", "--chat", "x", "--text", "t", "--image", "a.png", "--image", "b.jpg"])
     assert args.image == ["a.png", "b.jpg"]
+
+
+def test_mcp_server_reports_the_package_version():
+    mcp = server.build_server()
+    assert (mcp.name, mcp.version) == ("cotilla", c.__version__)
