@@ -30,6 +30,10 @@ cotilla alias --set lead 19:…@unq.gbl.spaces      # name a chat once
 
 `waiting` lists the one-on-ones and group chats where someone else wrote last: the "did I forget to answer?" view. `history` and `search` take a date window, and every read command takes `--json`.
 
+The chat service has no search endpoint, so `search` reads the recent history of each recently active chat. A chat it cannot read (one you left, or one still throttled after the retries) is skipped and named, on stderr or in the `skipped` list of the JSON and the MCP result, and the hits from the other chats are kept.
+
+When the chat service answers 429 or 503, cotilla waits as its `Retry-After` header asks (at most 30 seconds) and tries again, up to three times. Any other 5xx answer or a timeout is retried once, but only for a request that is safe to repeat, so a message is never sent twice. When the skype token is refused (401), cotilla gets a new one and repeats the request once. The skype token is only ever sent to the chat service's own host.
+
 Alerts that Power Automate (Workflows) posts arrive as Adaptive Cards, which the chat service shows only as "Card - access it on …". cotilla decodes the card and returns its text, so an alert channel reads like any other.
 
 ### Keeping Teams in order
