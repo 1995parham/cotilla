@@ -56,3 +56,9 @@ def test_server_json_versions_match():
     server = json.loads(path.read_text())
     assert server["version"] == cotilla.__version__
     assert [p["version"] for p in server["packages"]] == [cotilla.__version__]
+
+
+def test_pytest_is_strict():
+    options = PYPROJECT["tool"]["pytest"]["ini_options"]
+    assert options["strict"] is True
+    assert options["filterwarnings"] == ["error"]

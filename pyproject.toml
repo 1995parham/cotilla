@@ -57,7 +57,9 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = ["-q", "-ra"]
+strict = true
+filterwarnings = ["error"]
 
 [tool.ruff]
 target-version = "py312"
