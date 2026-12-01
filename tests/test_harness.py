@@ -10,7 +10,7 @@ from cotilla import config, ops
 from cotilla.client import Teams
 from cotilla.errors import CotillaError
 
-PATHS = ("CONFIG", "STATE", "TOKEN", "ALIASES", "GROUPS", "SKYPE")
+PATHS = ("CONFIG", "STATE", "TOKEN", "ALIASES", "GROUPS", "SKYPE", "LEGACY_SKYPE")
 
 
 def test_paths_live_in_the_temporary_home(isolate):

@@ -14,7 +14,7 @@ CHAT = "https://emea.ng.msg.teams.microsoft.com"
 NSS = "https://teams.microsoft.com/api/mt/part/emea-02"
 ME = "8:orgid:me"
 
-ENV = ("COTILLA_TOKEN", "COTILLA_ALIASES", "COTILLA_GROUPS", "COTILLA_TENANT")
+ENV = ("COTILLA_PROFILE", "COTILLA_TOKEN", "COTILLA_ALIASES", "COTILLA_GROUPS", "COTILLA_TENANT")
 
 
 @pytest.fixture(autouse=True)
@@ -38,7 +38,9 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "TOKEN", conf / "cotilla" / "token.json")
     monkeypatch.setattr(config, "ALIASES", conf / "cotilla" / "aliases.json")
     monkeypatch.setattr(config, "GROUPS", conf / "cotilla" / "groups.json")
-    monkeypatch.setattr(config, "SKYPE", state / "cotilla" / "skype.json")
+    monkeypatch.setattr(config, "PROFILE", "")
+    monkeypatch.setattr(config, "SKYPE", state / "cotilla" / "skype-test.json")
+    monkeypatch.setattr(config, "LEGACY_SKYPE", state / "cotilla" / "skype.json")
     monkeypatch.setattr(config, "TENANT", "organizations")
     return home
 

@@ -1,16 +1,22 @@
 """Where cotilla keeps its files, and the settings that come from the environment.
 
-    COTILLA_TOKEN    MSAL token cache: the login (default ~/.config/cotilla/token.json)
+    COTILLA_PROFILE  name of one account's login and caches, for running several (default: none)
+    COTILLA_TOKEN    MSAL token cache: the login (default ~/.config/cotilla/token.json, or
+                     token-<profile>.json with a profile)
     COTILLA_ALIASES  JSON map of short names to conversation ids (default ~/.config/cotilla/aliases.json)
     COTILLA_GROUPS   JSON map of group names to lists of chats, for broadcast (default ~/.config/cotilla/groups.json)
     COTILLA_TENANT   tenant id or domain to sign in to (default "organizations")
 
-The short-lived skype token is cached under XDG_STATE_HOME. Other modules read these names as
-`config.TOKEN` and so on, at call time, so that a test can point them somewhere else.
+The short-lived skype token is cached under XDG_STATE_HOME, in a file of its own per login (see
+`skype_path`), so two servers signed in to different accounts never overwrite each other's. Other
+modules read these names as `config.TOKEN` and so on, at call time, so that a test can point them
+somewhere else.
 """
 
+import hashlib
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -18,11 +24,24 @@ from cotilla.errors import CotillaError
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "cotilla"
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "cotilla"
-TOKEN = Path(os.environ.get("COTILLA_TOKEN", CONFIG / "token.json")).expanduser()
+PROFILE = re.sub(r"[^A-Za-z0-9_.-]", "-", os.environ.get("COTILLA_PROFILE", ""))
+TOKEN = Path(
+    os.environ.get("COTILLA_TOKEN", CONFIG / (f"token-{PROFILE}.json" if PROFILE else "token.json"))
+).expanduser()
 ALIASES = Path(os.environ.get("COTILLA_ALIASES", CONFIG / "aliases.json")).expanduser()
 GROUPS = Path(os.environ.get("COTILLA_GROUPS", CONFIG / "groups.json")).expanduser()
 TENANT = os.environ.get("COTILLA_TENANT", "organizations")
-SKYPE = STATE / "skype.json"
+
+
+def skype_path(token: Path, profile: str = "") -> Path:
+    """The skype token cache of one login: named by the profile, or by a hash of the token cache's path."""
+    name = profile or hashlib.sha256(str(token.absolute()).encode()).hexdigest()[:8]
+    return STATE / f"skype-{name}.json"
+
+
+SKYPE = skype_path(TOKEN, PROFILE)
+# the one skype cache every login shared before there was one per login; logout removes it
+LEGACY_SKYPE = STATE / "skype.json"
 
 
 def write_private(path: Path, text: str) -> None:

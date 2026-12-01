@@ -82,6 +82,7 @@ def _login(_args: argparse.Namespace) -> None:
 def _logout(_args: argparse.Namespace) -> None:
     config.TOKEN.unlink(missing_ok=True)
     config.SKYPE.unlink(missing_ok=True)
+    config.LEGACY_SKYPE.unlink(missing_ok=True)
     print("removed the token caches")
 
 
