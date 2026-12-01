@@ -229,6 +229,15 @@ def test_skype_refreshes(authz, cached):
         assert stat.S_IMODE(config.SKYPE.parent.stat().st_mode) == 0o700
 
 
+@pytest.mark.parametrize("text", ["", '{"token": "half', "[]", "\x00\xff"], ids=["empty", "cut", "list", "binary"])
+def test_corrupt_skype_json_refetches(authz, text):
+    config.STATE.mkdir(parents=True, exist_ok=True)
+    config.SKYPE.write_bytes(text.encode("latin-1"))
+    assert auth.skype()["token"] == "fresh"
+    assert authz == [1]
+    assert json.loads(config.SKYPE.read_text())["token"] == "fresh"
+
+
 def test_region_from_authz(monkeypatch):
     reply = {**AUTHZ_REPLY, "region": "apac"}
     monkeypatch.setattr(auth, "authz", lambda: reply)

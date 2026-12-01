@@ -91,12 +91,20 @@ def authz() -> dict:
     return {**r.json(), "_claims": aad.get("id_token_claims") or {}}
 
 
+def _cached_skype() -> dict | None:
+    """The cached skype token, or None when there is none or the file cannot be read as an object."""
+    try:
+        s = json.loads(config.SKYPE.read_text())
+    except (OSError, ValueError):
+        return None
+    return s if isinstance(s, dict) else None
+
+
 def skype() -> dict:
     """{token, chat, nss, region, me, name, upn}: the skype token and regional services, cached until near expiry."""
-    if config.SKYPE.exists():
-        s = json.loads(config.SKYPE.read_text())
-        if s.get("expires", 0) > time.time() + 300 and "nss" in s:
-            return s
+    s = _cached_skype()
+    if s and s.get("expires", 0) > time.time() + 300 and "nss" in s:
+        return s
     data = authz()
     gtms = data.get("regionGtms") or {}
     claims = data["_claims"]
