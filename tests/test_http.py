@@ -271,3 +271,40 @@ def test_csa_errors(teams, http, scoped, kwargs, shown):
     with pytest.raises(CotillaError) as e:
         teams.folders()
     assert str(e.value) == f"csa GET v1/teams/users/me/conversationFolders -> HTTP 502 {shown}"
+
+
+NSS_CHANNEL = (
+    "https://teams.microsoft.com/api/mt/part/emea-02/v1/me/notificationSettings"
+    "/team/19%3Ateam%40thread.tacv2/channel/19%3Ageneral%40thread.tacv2"
+)
+
+
+def test_channel_notify_posts_to_nss(teams, http, scoped):
+    tenant = "00000000-0000-4000-8000-000000000002"
+    http.post(NSS_CHANNEL, match=[matchers.query_param_matcher({"threadTenantId": tenant})])
+    teams.channel_notify("19:team@thread.tacv2", "19:general@thread.tacv2", tenant, {"level": "off"})
+    request = http.calls[0].request
+    assert request.headers["Authorization"] == "Bearer aad-uis"
+    assert request.headers["X-Skypetoken"] == "skype-token"
+    assert json.loads(request.body) == {"level": "off"}
+    assert scoped == [client.UIS_SCOPE]
+
+
+def test_channel_notify_failure(teams, http, scoped):
+    http.post(NSS_CHANNEL, status=400, body="bad level")
+    with pytest.raises(CotillaError, match="nss 19:general@thread.tacv2 -> HTTP 400 bad level"):
+        teams.channel_notify("19:team@thread.tacv2", "19:general@thread.tacv2", "t", {})
+
+
+def test_channel_notify_without_nss_raises(teams, http, scoped):
+    teams.sk["nss"] = ""
+    with pytest.raises(CotillaError, match="no notification service"):
+        teams.channel_notify("19:team@thread.tacv2", "19:general@thread.tacv2", "t", {})
+    assert len(http.calls) == 0
+    assert scoped == []
+
+
+def test_set_picture_points_at_the_ams_url(teams, http):
+    http.put(f"{CHAT}/v1/threads/19%3Aalerts-prod%40thread.v2/properties")
+    teams.set_picture("19:alerts-prod@thread.v2", f"{AMS}/x/views/avatar_fullsize")
+    assert json.loads(http.calls[0].request.body) == {"picture": f"URL@{AMS}/x/views/avatar_fullsize"}
