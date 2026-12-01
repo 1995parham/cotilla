@@ -154,11 +154,17 @@ def op_chats(unread: bool = False, kind_: str | None = None, query: str | None =
     return chats
 
 
-def op_history(chat: str, since: str | None = None, limit: int = 50, thread: str | None = None) -> dict:
+def op_history(
+    chat: str, since: str | None = None, limit: int = 50, thread: str | None = None, include_deleted: bool = False
+) -> dict:
+    """The messages people wrote in one conversation, and its calls, oldest first.
+
+    A deleted message is left out, or kept as "[deleted]" with `include_deleted`.
+    """
     t = Teams()
     cid = resolve(t, chat)
     msgs = [simplify_msg(m, t.sk.get("me")) for m in t.messages(thread_id(cid, thread), limit, since)]
-    return {"id": cid, "messages": [m for m in msgs if chatty(m)]}
+    return {"id": cid, "messages": [m for m in msgs if chatty(m, include_deleted)]}
 
 
 def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:

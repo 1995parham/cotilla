@@ -9,7 +9,7 @@ from conftest import ME, RecordingTeams
 from mcp import Client
 from mcp.types import TextContent
 
-from cotilla import ops, server, text
+from cotilla import cli, ops, server, text
 
 HALF = "\ud83d"  # the first half of an emoji, which json.loads keeps from "\\ud83d"
 CHAT = "19:alerts-prod@thread.v2"
@@ -162,3 +162,33 @@ def test_a_file_without_a_name_uses_its_title():
         message("<URIObject><Title>Title: notes.txt</Title></URIObject>", "RichText/Media_GenericFile"), ME
     )
     assert s["text"] == "[file: notes.txt]"
+
+
+DELETED = message("", properties={"deletetime": "1764496800000"}, id="2")
+ROSTER = message("<addmember/>", "ThreadActivity/AddMember", id="3")
+
+
+@pytest.fixture
+def chat(monkeypatch) -> RecordingTeams:
+    fake = RecordingTeams(messages={CHAT: [message("<p>hi</p>"), DELETED, ROSTER, message(CALL, "Event/Call", id="4")]})
+    monkeypatch.setattr(ops, "Teams", lambda: fake)
+    return fake
+
+
+@pytest.mark.usefixtures("chat")
+def test_history_keeps_calls_and_leaves_out_deleted_and_roster_events():
+    assert [(m["id"], m["kind"]) for m in ops.op_history(CHAT)["messages"]] == [("1", "text"), ("4", "call")]
+
+
+@pytest.mark.usefixtures("chat")
+def test_history_keeps_deleted_messages_on_request():
+    msgs = ops.op_history(CHAT, include_deleted=True)["messages"]
+    assert [(m["id"], m["deleted"], m["text"]) for m in msgs][1] == ("2", True, "[deleted]")
+    assert len(msgs) == 3
+
+
+def test_cli_history_passes_deleted(monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli, "op_history", lambda *a: seen.append(a) or {"messages": []})
+    cli.main(["history", "--chat", "x", "--deleted"])
+    assert seen == [("x", None, 50, None, True)]

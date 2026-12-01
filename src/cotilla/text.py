@@ -206,6 +206,7 @@ def simplify_msg(m: dict, me: str | None) -> dict:
     k, body = kind_and_text(
         m.get("messagetype") or "", content, text_of(content, m.get("messagetype")), card_texts(content), files, images
     )
+    deleted = bool(props.get("deletetime"))
     reactions = reactions_of(props.get("emotions"), me)
     return cleaned(
         {
@@ -217,11 +218,11 @@ def simplify_msg(m: dict, me: str | None) -> dict:
             "type": m.get("messagetype"),
             "kind": k,
             "subject": props.get("subject"),
-            "text": body,
+            "text": "[deleted]" if deleted else body,
             "card": k == "card",
             "files": files,
             "images": images,
-            "deleted": bool(props.get("deletetime")),
+            "deleted": deleted,
             "edited": bool(props.get("edittime")),
             "reactions": reactions,
         }
@@ -288,8 +289,14 @@ def img_tag(url: str, width: int, height: int, alt: str = "") -> str:
     )
 
 
-def chatty(m: dict) -> bool:
-    return (m.get("type") or "").startswith(("RichText", "Text")) and not m["deleted"]
+def chatty(m: dict, include_deleted: bool = False) -> bool:
+    """Whether a simplified message is one people wrote or a call, not a roster or topic event.
+
+    A deleted message counts only with `include_deleted`.
+    """
+    return (m.get("type") or "").startswith(("RichText", "Text", "Event/Call")) and (
+        include_deleted or not m["deleted"]
+    )
 
 
 def sender_mri(m: dict) -> str:

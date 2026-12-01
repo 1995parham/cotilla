@@ -103,7 +103,7 @@ def _waiting(args: argparse.Namespace) -> None:
 
 
 def _history(args: argparse.Namespace) -> None:
-    emit(op_history(args.chat, args.since, args.limit, args.thread), args.json, print_messages)
+    emit(op_history(args.chat, args.since, args.limit, args.thread, args.deleted), args.json, print_messages)
 
 
 def print_search(found: dict) -> None:
@@ -264,6 +264,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--thread", help="channel post id: that thread only")
     s.add_argument("--since", help="ISO date, e.g. 2026-10-01")
     s.add_argument("--limit", type=int, default=50)
+    s.add_argument("--deleted", action="store_true", help="also show deleted messages, as [deleted]")
     s = reads("search", "substring search over recently active conversations")
     s.add_argument("--query", required=True)
     s.add_argument("--days", type=int, default=14)

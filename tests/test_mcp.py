@@ -72,7 +72,7 @@ def test_a_crash_keeps_its_text_on_the_server(monkeypatch):
 def test_a_wrapped_tool_keeps_its_schema():
     tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
     assert (tools["history"].description or "").startswith("Messages of one conversation")
-    assert set(tools["history"].input_schema["properties"]) == {"chat", "since", "limit", "thread"}
+    assert set(tools["history"].input_schema["properties"]) == {"chat", "since", "limit", "thread", "include_deleted"}
     assert tools["history"].input_schema["required"] == ["chat"]
 
 
@@ -89,7 +89,10 @@ TOOL_CALLS = {
     "whoami": ({}, ()),
     "chats": ({"unread": True, "kind": "group", "query": "alerts", "limit": 5}, (True, "group", "alerts", 5)),
     "waiting": ({"days": 3, "ignore": ["Workflows"]}, (3, ("Workflows",))),
-    "history": ({"chat": "alerts-prod", "since": "2026-10-01", "limit": 5}, ("alerts-prod", "2026-10-01", 5, None)),
+    "history": (
+        {"chat": "alerts-prod", "since": "2026-10-01", "limit": 5},
+        ("alerts-prod", "2026-10-01", 5, None, False),
+    ),
     "search": ({"query": "disk"}, ("disk", 14, 50)),
     "sections": ({"with_chats": True}, (None, True)),
     "channels": ({"team": "Acme"}, ("Acme",)),
