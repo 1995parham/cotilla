@@ -17,6 +17,7 @@ from cotilla.text import (
     chatty,
     image_info,
     img_tag,
+    kind,
     member_names,
     move_actions,
     mri_of,
@@ -44,21 +45,41 @@ def list_chats(t: Teams, limit: int = 300) -> list[dict]:
     return sorted(chats, key=lambda x: x["last"] or "", reverse=True)
 
 
-def resolve(t: Teams, ref: str) -> str:
-    """A conversation id, an alias, or a title substring."""
+def candidates(chats: list[dict]) -> str:
+    return "\n".join(f"  {x['id']}  {x['title']}  [{x['kind']}]" for x in chats[:10])
+
+
+def find_chat(t: Teams, ref: str, write: bool = False) -> dict:
+    """The conversation `ref` names, as a row of `list_chats` ({"id", "title", "kind", ...}).
+
+    `ref` is a conversation id, an alias or a title. An id (or an alias of one) is taken as it is,
+    without listing the chats, and its title is then None. A read takes a part of a title, and a
+    title that matches exactly wins over the others. A write takes only the whole title (case does
+    not matter): a partial match fails with its candidates, even when there is only one.
+    """
     ref = load_aliases().get(ref, ref)
     if ref.startswith(("19:", "8:", "48:")):
-        return ref
-    hits = [x for x in list_chats(t, 500) if ref.casefold() in x["title"].casefold()]
+        return {"id": ref, "title": None, "kind": kind({"id": ref})}
+    want = ref.casefold()
+    chats = list_chats(t, 500)
+    exact = [x for x in chats if x["title"].casefold() == want]
+    if len(exact) == 1:
+        return exact[0]
+    hits = exact or [x for x in chats if want in x["title"].casefold()]
     if not hits:
         raise CotillaError(f"no chat matches {ref!r}")
-    exact = [x for x in hits if x["title"].casefold() == ref.casefold()]
-    if len(exact) == 1:
-        return exact[0]["id"]
     if len(hits) > 1:
-        lines = "\n".join(f"  {x['id']}  {x['title']}  [{x['kind']}]" for x in hits[:10])
-        raise CotillaError(f"{ref!r} is ambiguous:\n{lines}")
-    return hits[0]["id"]
+        raise CotillaError(f"{ref!r} is ambiguous:\n{candidates(hits)}")
+    if write:
+        raise CotillaError(
+            f"no chat is titled {ref!r}; a write takes an id, an alias or the whole title:\n{candidates(hits)}"
+        )
+    return hits[0]
+
+
+def resolve(t: Teams, ref: str, write: bool = False) -> str:
+    """The conversation id `ref` names; see `find_chat`."""
+    return find_chat(t, ref, write)["id"]
 
 
 def op_whoami() -> dict:
@@ -139,7 +160,7 @@ def op_send(
 ) -> dict:
     """Send text, and PNG or JPEG files shown inline below it (uploaded only when yes)."""
     t = Teams()
-    cid = resolve(t, chat)
+    cid = resolve(t, chat, write=True)
     target = thread_id(cid, thread)
     content = body_html(text, raw_html)
     pics: list[tuple[str, bytes, str, int, int]] = []
@@ -166,7 +187,7 @@ def find_message(t: Teams, conv: str, message: str, depth: int = 500) -> dict:
 def op_react(chat: str, message: str, emoji: str = "like", remove: bool = False, yes: bool = False) -> dict:
     """React to one message as the user (or take the reaction back). A dry run unless yes."""
     t = Teams()
-    cid = resolve(t, chat)
+    cid = resolve(t, chat, write=True)
     key = reaction_key(emoji)
     m = find_message(t, cid, message)
     out = {
@@ -192,7 +213,7 @@ def op_open_chat(user: str) -> str:
 def op_picture(chat: str, file: str, yes: bool = False) -> dict:
     """Set a group chat's picture (the user must be its admin). Everyone sees it: a dry run unless yes."""
     t = Teams()
-    cid = resolve(t, chat)
+    cid = resolve(t, chat, write=True)
     data = Path(file).expanduser().read_bytes()
     ctype, w, h = image_info(data)
     out = {"chat": cid, "file": file, "type": ctype, "width": w, "height": h}
@@ -217,7 +238,7 @@ def op_broadcast(group: str, text: str, yes: bool = False, subject: str | None =
     targets: list[dict[str, Any]] = []
     for ref in groups[group]:
         try:
-            targets.append({"ref": ref, "id": resolve(t, ref)})
+            targets.append({"ref": ref, "id": resolve(t, ref, write=True)})
         except CotillaError as e:
             targets.append({"ref": ref, "id": None, "error": str(e)})
     if not yes:

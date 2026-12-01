@@ -1,6 +1,12 @@
 """How chats are named and how a reference finds one: a write must never reach a chat nobody named."""
 
-from cotilla import ops, text
+import json
+import re
+
+import pytest
+
+from cotilla import config, ops, text
+from cotilla.errors import CotillaError
 
 ME_OID = "00000000-0000-4000-8000-000000000001"
 ADA_OID = "00000000-0000-4000-8000-000000000002"
@@ -79,3 +85,66 @@ def test_waiting_uses_last_mine_not_name():
         text.summarise(conv("19:c@thread.v2", "c", "8:orgid:bot", "Workflows", "2026-11-22T11:00:00Z"), ME),
     ]
     assert [x["id"] for x in text.waiting_from(chats, "2026-11-21", ("Workflows",))] == ["19:b@thread.v2"]
+
+
+CHATS = [
+    conv("19:prod@thread.v2", "alerts-prod"),
+    conv("19:stage@thread.v2", "alerts-stage"),
+    conv("19:sarah@thread.v2", "Sarah Lopez"),
+    conv("19:alerts@thread.v2", "Alerts"),
+]
+
+
+@pytest.fixture
+def chats(recording):
+    recording._conversations = CHATS
+    return recording
+
+
+def test_alias_maps_to_id(chats):
+    config.ALIASES.parent.mkdir(parents=True, exist_ok=True)
+    config.ALIASES.write_text(json.dumps({"prod": "19:prod@thread.v2"}))
+    assert ops.resolve(chats, "prod", write=True) == "19:prod@thread.v2"
+
+
+def test_id_prefix_skips_listing(recording):
+    def no_listing(_limit):
+        raise AssertionError("listed the chats")
+
+    recording.conversations = no_listing
+    assert ops.find_chat(recording, "19:x@thread.v2", write=True) == {
+        "id": "19:x@thread.v2",
+        "title": None,
+        "kind": "group",
+    }
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_exact_title_wins_over_substrings(chats, write):
+    assert ops.resolve(chats, "alerts", write=write) == "19:alerts@thread.v2"
+
+
+def test_ambiguous_lists_candidates(chats):
+    with pytest.raises(CotillaError, match="is ambiguous") as e:
+        ops.resolve(chats, "alerts-")
+    assert "19:prod@thread.v2  alerts-prod  [group]" in str(e.value)
+    assert "19:stage@thread.v2  alerts-stage  [group]" in str(e.value)
+
+
+def test_no_match(chats):
+    with pytest.raises(CotillaError, match=re.escape("no chat matches 'nobody'")):
+        ops.resolve(chats, "nobody", write=True)
+
+
+def test_a_read_takes_a_single_partial_match(chats):
+    assert ops.resolve(chats, "Sara") == "19:sarah@thread.v2"
+
+
+def test_write_refuses_single_partial_match(chats):
+    with pytest.raises(CotillaError, match="no chat is titled 'Sara'") as e:
+        ops.resolve(chats, "Sara", write=True)
+    assert "19:sarah@thread.v2  Sarah Lopez" in str(e.value)
+
+
+def test_write_takes_the_whole_title_in_any_case(chats):
+    assert ops.resolve(chats, "sarah lopez", write=True) == "19:sarah@thread.v2"

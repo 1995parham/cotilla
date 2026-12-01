@@ -26,7 +26,8 @@ def groups(tmp_path, monkeypatch):
     fake = FakeTeams()
     monkeypatch.setattr(ops, "Teams", lambda: fake)
 
-    def resolve(_t, ref):
+    def resolve(_t, ref, write=False):
+        assert write
         if ref == "nobody":
             raise CotillaError("no chat matches 'nobody'")
         return {"handover": "19:handover@thread.tacv2"}.get(ref, ref)
