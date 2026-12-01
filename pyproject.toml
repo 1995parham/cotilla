@@ -14,8 +14,15 @@ dependencies = [
     "mcp>=2.3,<3",
 ]
 
+[project.scripts]
+cotilla = "cotilla:main"
+
 [project.urls]
 Repository = "https://github.com/1995parham/cotilla"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [

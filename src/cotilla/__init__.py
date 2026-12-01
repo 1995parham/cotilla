@@ -1,8 +1,3 @@
-#!/usr/bin/env -S uv run --quiet --script
-# /// script
-# requires-python = ">=3.14"
-# dependencies = ["msal>=1.39", "requests[socks]>=2.32", "markdown>=3.7", "mcp>=2.3,<3"]
-# ///
 """cotilla — your Microsoft Teams, read and kept in order from a terminal or an AI agent.
 
 A *cotilla* (Spanish) is the neighbour who knows everyone's business. This one
@@ -44,6 +39,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote
@@ -52,7 +48,7 @@ import markdown
 import msal
 import requests
 
-__version__ = "0.1.0"
+__version__ = version("cotilla")
 
 CLIENT_ID = "1fec8e78-bce4-4aaf-ab1b-5451cc387264"  # Microsoft Teams desktop (public client)
 SKYPE_SCOPE = "https://api.spaces.skype.com/.default"
@@ -1246,7 +1242,3 @@ def main(argv: list[str] | None = None) -> None:
         run(args)
     except CotillaError as e:
         sys.exit(f"cotilla: {e}")
-
-
-if __name__ == "__main__":
-    main()

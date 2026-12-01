@@ -1,0 +1,25 @@
+"""The package metadata: the entry point, the one version source and `python -m cotilla`."""
+
+import subprocess
+import sys
+import tomllib
+from importlib.metadata import version
+from pathlib import Path
+
+import cotilla
+
+ROOT = Path(__file__).resolve().parent.parent
+PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
+
+
+def test_entry_point_declared():
+    assert PYPROJECT["project"]["scripts"] == {"cotilla": "cotilla:main"}
+
+
+def test_version_has_one_source():
+    assert cotilla.__version__ == version("cotilla") == PYPROJECT["project"]["version"]
+
+
+def test_python_m_cotilla():
+    out = subprocess.run([sys.executable, "-m", "cotilla", "--version"], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == f"cotilla {cotilla.__version__}"

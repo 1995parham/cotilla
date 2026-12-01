@@ -9,16 +9,17 @@ Microsoft Graph refuses the token of the Teams desktop client, and many tenants 
 
 ## Running
 
-`cotilla.py` declares its dependencies inline (PEP 723), so [uv](https://docs.astral.sh/uv/) runs it with no venv to manage:
+cotilla is a Python package that installs a `cotilla` command (`python -m cotilla` works too). Install it with [uv](https://docs.astral.sh/uv/), or run it from a clone with `uv run cotilla`:
 
 ```bash
-uv run cotilla.py login                                     # device code; sign in at microsoft.com/devicelogin
-uv run cotilla.py waiting --days 3 --ignore Remind          # who wrote last and may wait for you
-uv run cotilla.py chats --unread
-uv run cotilla.py history --chat "Platform Alerts" --since 2026-11-01
-uv run cotilla.py search --query "invoice" --days 30
-uv run cotilla.py send --chat "Team" --text "**hello**"     # dry run; add --yes to send
-uv run cotilla.py alias --set lead 19:…@unq.gbl.spaces      # name a chat once
+uv tool install git+https://github.com/1995parham/cotilla
+cotilla login                                     # device code; sign in at microsoft.com/devicelogin
+cotilla waiting --days 3 --ignore Remind          # who wrote last and may wait for you
+cotilla chats --unread
+cotilla history --chat "Platform Alerts" --since 2026-11-01
+cotilla search --query "invoice" --days 30
+cotilla send --chat "Team" --text "**hello**"     # dry run; add --yes to send
+cotilla alias --set lead 19:…@unq.gbl.spaces      # name a chat once
 ```
 
 ### Finding the right chat
@@ -34,22 +35,22 @@ Alerts that Power Automate (Workflows) posts arrive as Adaptive Cards, which the
 ### Keeping Teams in order
 
 ```bash
-uv run cotilla.py section --name "Alerts 🚨" --chat "alerts-prod" --chat "Incidents"
-uv run cotilla.py section --order "Favorites ⭐" "Team" "Alerts 🚨"
-uv run cotilla.py notify --chat "alerts-prod" --level mentions   # all | mentions | off
-uv run cotilla.py channels --team "Alerts"                              # also the channels the team list hides
-uv run cotilla.py show-channel --chat 19:…@thread.tacv2
+cotilla section --name "Alerts 🚨" --chat "alerts-prod" --chat "Incidents"
+cotilla section --order "Favorites ⭐" "Team" "Alerts 🚨"
+cotilla notify --chat "alerts-prod" --level mentions   # all | mentions | off
+cotilla channels --team "Alerts"                              # also the channels the team list hides
+cotilla show-channel --chat 19:…@thread.tacv2
 ```
 
 ### Reactions, images and new chats
 
 ```bash
-uv run cotilla.py history --chat "Team" --limit 5                          # each message shows its id (#…) and reactions
-uv run cotilla.py react --chat "Team" --message 1795… --emoji 👍           # dry run; add --yes
-uv run cotilla.py react --chat "Team" --message 1795… --emoji like --remove --yes
-uv run cotilla.py send --chat "Team" --text "The report:" --image page1.png --image page2.png
-uv run cotilla.py open-chat --user <entra object id>                       # the one-on-one id, created when missing
-uv run cotilla.py picture --chat "Team" --file logo.png                    # dry run; you must be the chat's admin
+cotilla history --chat "Team" --limit 5                          # each message shows its id (#…) and reactions
+cotilla react --chat "Team" --message 1795… --emoji 👍           # dry run; add --yes
+cotilla react --chat "Team" --message 1795… --emoji like --remove --yes
+cotilla send --chat "Team" --text "The report:" --image page1.png --image page2.png
+cotilla open-chat --user <entra object id>                       # the one-on-one id, created when missing
+cotilla picture --chat "Team" --file logo.png                    # dry run; you must be the chat's admin
 ```
 
 `react` takes `like`, `heart`, `laugh`, `surprised`, `sad` and `angry` (or 👍 ❤️ 😆 😮 😢 😡), and passes through any other key of the Teams client, such as `1f440_eyes`. It shows the message it would react to before `--yes`. `--image` takes PNG or JPEG files and shows them below the text, at most 800 pixels wide. `open-chat` sends nothing: it returns the id for `send`, which cannot post to a one-on-one that has never existed.
@@ -57,8 +58,8 @@ uv run cotilla.py picture --chat "Team" --file logo.png                    # dry
 ### Broadcast
 
 ```bash
-uv run cotilla.py groups                                                     # the groups and their chats
-uv run cotilla.py broadcast --group on-call --file handover.md --subject "On-call handover"
+cotilla groups                                                     # the groups and their chats
+cotilla broadcast --group on-call --file handover.md --subject "On-call handover"
 ```
 
 `broadcast` sends one message to every chat and channel of a group: an announcement to several teams, or the weekly on-call handover. In a channel it opens a new post, with `--subject` as its title. It is a dry run until `--yes`, and it reports each target on its own, so one channel that refuses the post does not stop the others. The groups live in a private JSON file (`COTILLA_GROUPS`), each a list of chats given as ids, aliases or titles:
@@ -72,7 +73,7 @@ uv run cotilla.py broadcast --group on-call --file handover.md --subject "On-cal
 ### MCP
 
 ```bash
-uv run --script cotilla.py mcp
+cotilla mcp
 ```
 
 serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify` and `show_channel`. `send`, `broadcast`, `react` and `picture` are dry runs unless `yes` is true, and the server tells the agent to show the preview and wait for approval. For Claude Code:
@@ -81,8 +82,8 @@ serves seventeen tools over stdio: `whoami`, `chats`, `waiting`, `history`, `sea
 {
   "mcpServers": {
     "cotilla": {
-      "command": "uv",
-      "args": ["run", "-q", "--script", "/path/to/cotilla.py", "mcp"],
+      "command": "cotilla",
+      "args": ["mcp"],
       "env": { "COTILLA_TOKEN": "/private/store/teams.token.json", "COTILLA_TENANT": "<your tenant id>" }
     }
   }
