@@ -9,6 +9,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - The `cotilla` package on PyPI, with a `cotilla` command and `python -m cotilla`, for Python 3.12, 3.13 and 3.14.
 - An MCP server (`cotilla mcp`) that serves the same operations as tools, and a `server.json` entry for the MCP Registry.
 - `catchup`, the messages each unread chat got since its read mark, and `mentions`, who @mentioned you.
+- `calls`, the Teams calls going on now in the recently active chats (a call start with no end), with `--ended` for the calls that ended in the window, their duration and participants; a command and a read-only MCP tool.
 - `get`, one message by its id or its Teams link with the messages around it, and `replies`, one channel thread.
 - A Teams `link` on every message and search hit, and every `--chat` takes such a link.
 - `kind`, `images`, `mentions` and `mentionsMe` on every message, and a placeholder text for images, files, calls and recordings.
