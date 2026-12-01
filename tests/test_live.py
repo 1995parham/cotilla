@@ -1,6 +1,7 @@
 """Regressions from the first run against a live account, each on an anonymised copy of the shape the
 real data had: invented names and ids, the real structure."""
 
+import asyncio
 import base64
 import html
 import json
@@ -10,8 +11,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import CHAT, ME, RecordingTeams
+from mcp import Client
+from mcp.types import CallToolResult, TextContent
 
-from cotilla import cli, config, ops, text
+from cotilla import cli, config, ops, server, text
 from cotilla.errors import CotillaError
 from cotilla.text import utc
 
@@ -792,3 +795,68 @@ def test_the_cache_is_written_only_when_it_changes_and_never_fails_a_read(monkey
     monkeypatch.setattr(config, "write_private", refuse)
     config.remember_names({JANE_2: "Janet Roe"})
     assert config.load_names() == {JANE: "Jane Q. Doe"}
+
+
+# chats: the filters come before the limit
+
+SYSTEM_CONVS = [
+    {"id": "48:notifications", "lastMessage": recent(raw("1", "x"), 0)},
+    {"id": "48:calllogs", "lastMessage": recent(raw("1", "x"), 1)},
+]
+
+
+def many_chats(monkeypatch, n: int = 40) -> RecordingTeams:
+    """`n` recent group chats, two system conversations among the newest, and a one-on-one with Ada
+    older than all of them."""
+    groups = [
+        {
+            "id": f"19:{i:032x}@thread.v2",
+            "threadProperties": {"topic": f"group {i}"},
+            "lastMessage": recent(raw("1", "hi"), 10 + i),
+        }
+        for i in range(n)
+    ]
+    ada = recent(raw("2", "<p>see you</p>", sender=JANE), 10 + n) | {"imdisplayname": "Ada Example"}
+    return as_me(use(monkeypatch, conversations=[*SYSTEM_CONVS, *groups, one_on_one(JANE_CHAT, ada)]))
+
+
+def test_chats_limit_counts_only_chats_not_system_conversations(monkeypatch, capsys):
+    many_chats(monkeypatch)
+    assert [x["title"] for x in ops.op_chats(limit=5)] == [f"group {i}" for i in range(5)]
+    cli.main(["chats", "--limit", "5"])
+    assert capsys.readouterr().out.count("[group]") == 5
+
+
+def test_chats_filters_before_the_limit(monkeypatch, capsys):
+    many_chats(monkeypatch)
+    found = ops.op_chats(kind_="oneOnOne", query="ada", limit=3)
+    assert [(x["id"], x["title"]) for x in found] == [(JANE_CHAT, "Ada Example")]
+    cli.main(["chats", "--kind", "oneOnOne", "--query", "ada", "--limit", "3"])
+    assert "Ada Example  [oneOnOne]" in capsys.readouterr().out
+    assert len(ops.op_chats(kind_="group", limit=3)) == 3
+    assert [x["title"] for x in ops.op_chats(query="group 3", limit=2)] == ["group 3", "group 30"]
+
+
+def test_the_mcp_chats_tool_filters_before_the_limit(monkeypatch):
+    many_chats(monkeypatch)
+
+    async def go() -> CallToolResult:
+        async with Client(server.build_server()) as client:
+            return await client.call_tool("chats", {"kind": "oneOnOne", "query": "ada", "limit": 3})
+
+    result = asyncio.run(go())
+    assert "Ada Example" in "\n".join(c.text for c in result.content if isinstance(c, TextContent))
+
+
+def test_unread_filters_before_the_limit(monkeypatch):
+    fake = many_chats(monkeypatch)
+    mark = int((datetime.now(UTC) - timedelta(days=1)).timestamp() * 1000)
+    fake._conversations[-1] |= {"properties": {"consumptionhorizon": f"{mark};{mark};x"}}
+    for conv in fake._conversations[:-1]:
+        conv["properties"] = {"consumptionhorizon": f"{2**42};{2**42};x"}
+    assert [x["id"] for x in ops.op_chats(unread=True, limit=1)] == [JANE_CHAT]
+
+
+def test_waiting_looks_past_system_conversations(monkeypatch):
+    many_chats(monkeypatch, n=3)
+    assert [x["title"] for x in ops.op_waiting()] == ["Ada Example", "group 2", "group 1", "group 0"]

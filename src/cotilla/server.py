@@ -175,7 +175,10 @@ def _add_reads(server: "MCPServer") -> None:
     @server.tool(annotations=ro)
     @_surface
     def chats(unread: bool = False, kind: str | None = None, query: str | None = None, limit: int = 100) -> list[dict]:
-        """Conversations, newest first. kind: oneOnOne, group, meeting or channel; query: a part of the title."""
+        """Conversations, newest first. kind: oneOnOne, group, meeting or channel; query: a part of the title.
+
+        The filters (unread, kind, query) come first: `limit` counts the chats that pass them.
+        """
         return op_chats(unread, kind, query, limit)
 
     @server.tool(annotations=ro)

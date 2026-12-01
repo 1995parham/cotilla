@@ -110,19 +110,25 @@ def target_of(t: Teams, ref: str) -> dict:
     return {"id": x["id"], "title": x["title"], "kind": x["kind"]}
 
 
+SYSTEM_SLACK = 20  # conversations read beyond a limit, for the system ones (the feed, calls) it drops
+CHATS_SCAN = 500  # conversations `chats` reads before it filters, so a filter is not applied to a few
+
+
 def list_chats(t: Teams, limit: int = 300) -> list[dict]:
     """The `limit` most recent conversations, newest first, system ones aside.
 
-    A one-on-one is named after the other person: from the last messages listed, else from the
-    name cache, which every read of messages fills (see `remember`).
+    The system ones are dropped before the limit is taken: SYSTEM_SLACK more conversations are
+    read for them, so `limit` counts only chats, groups, meetings and channels. A one-on-one is
+    named after the other person: from the last messages listed, else from the name cache, which
+    every read of messages fills (see `remember`).
     """
-    convs, me = t.conversations(limit), t.sk.get("me")
+    convs, me = t.conversations(limit + SYSTEM_SLACK), t.sk.get("me")
     seen = member_names(convs, me)
     remember_names(seen)
     names = load_names() | seen
     chats = [summarise(conv, me, names) for conv in convs]
     chats = [x for x in chats if x["kind"] != "system"]
-    return sorted(chats, key=lambda x: x["last"] or "", reverse=True)
+    return sorted(chats, key=lambda x: x["last"] or "", reverse=True)[:limit]
 
 
 def remember(raws: list[dict], me: str | None) -> dict[str, str]:
@@ -205,14 +211,20 @@ def op_whoami() -> dict:
 
 
 def op_chats(unread: bool = False, kind_: str | None = None, query: str | None = None, limit: int = 100) -> list[dict]:
-    chats = list_chats(Teams(), limit)
+    """The `limit` most recent chats that pass the filters, newest first.
+
+    The filters come before the limit: with any of them, the CHATS_SCAN most recent conversations
+    (or `limit`, when more) are read and filtered, and then the first `limit` are kept.
+    """
+    filtered = unread or kind_ or query
+    chats = list_chats(Teams(), max(limit, CHATS_SCAN) if filtered else limit)
     if unread:
         chats = [x for x in chats if x["unread"]]
     if kind_:
         chats = [x for x in chats if x["kind"] == kind_]
     if query:
         chats = [x for x in chats if query.casefold() in x["title"].casefold()]
-    return chats
+    return chats[:limit]
 
 
 COMPACT = ("id", "from", "created", "kind", "text", "files", "reactions")  # the fields of a compact message

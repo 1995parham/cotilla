@@ -337,7 +337,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--unread", action="store_true")
     s.add_argument("--kind", choices=["oneOnOne", "group", "meeting", "channel"])
     s.add_argument("--query", help="title substring")
-    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--limit", type=int, default=100, help="the most chats to print, counted after the filters")
     s = reads("waiting", "chats where someone else wrote last")
     s.add_argument("--days", type=int, default=7)
     s.add_argument("--ignore", action="append", default=[], help="a sender to leave out (a bot), repeatable")

@@ -44,6 +44,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `chats` and `waiting` preview a Workflows alert card as the start of its text on one line, as `history` and `catchup` read it, instead of an empty preview; a card inside an HTML message no longer adds its "Card - access it on …" fallback text.
 - `history`, `get`, `replies` and `catchup` order messages by when they arrived, then by id, oldest first, so a quoted reply no longer comes before the message it answers.
 - `--chat` (and the MCP `chat`) finds a channel of your teams that is not among the recent chats by "Team / Channel" or by its name, with the same ambiguity rules, instead of failing with "no chat matches".
+- `chats` (and the MCP `chats`) filters before it takes `--limit`: `--unread`, `--kind` and `--query` look through the 500 most recent conversations, and system conversations no longer count towards the limit, here or in `search`, `mentions` and `waiting`.
 - A table in a message keeps one row a line, its cells separated by " | ", instead of running the cells together.
 
 ### Security
