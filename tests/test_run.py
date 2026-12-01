@@ -1,0 +1,229 @@
+"""What each command prints, with the operations patched to canned results."""
+
+import os
+import time
+
+import pytest
+
+from cotilla import cli
+
+CHAT = {
+    "id": "19:alerts-prod@thread.v2",
+    "title": "alerts-prod",
+    "kind": "group",
+    "unread": True,
+    "last": "2026-10-01T09:30:00Z",
+    "lastFrom": "Ada Example",
+    "lastText": "disk full\non node-1",
+}
+MESSAGE = {
+    "id": "1",
+    "created": "2026-10-01T09:30:00Z",
+    "from": "Ada Example",
+    "edited": True,
+    "subject": "Incident",
+    "text": "disk full\non node-1",
+    "files": ["df.png", None],
+    "reactions": [{"key": "like", "count": 2, "mine": True}, {"key": "heart", "count": 1, "mine": False}],
+}
+IMAGE = {"path": "a.png", "width": 800, "height": 400}
+
+
+@pytest.fixture(autouse=True)
+def utc():
+    """Print times in UTC, whatever the machine's zone, and restore the zone afterwards."""
+    saved = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC"
+    time.tzset()
+    yield
+    if saved is None:
+        del os.environ["TZ"]
+    else:
+        os.environ["TZ"] = saved
+    time.tzset()
+
+
+def out(monkeypatch, capsys, argv: list[str], **ops: object) -> str:
+    """Run `cotilla <argv>` with each op_<name> returning the given value."""
+    for name, value in ops.items():
+        monkeypatch.setattr(cli, f"op_{name}", lambda *_a, value=value, **_k: value)
+    cli.main(argv)
+    return capsys.readouterr().out
+
+
+def test_chats(monkeypatch, capsys):
+    assert out(monkeypatch, capsys, ["chats"], chats=[CHAT]) == (
+        "● 2026-10-01 09:30  alerts-prod  [group]\n    19:alerts-prod@thread.v2\n    Ada Example: disk full on node-1\n"
+    )
+
+
+def test_waiting_prints_a_chat_with_no_text(monkeypatch, capsys):
+    quiet = {**CHAT, "unread": False, "last": None, "lastFrom": None, "lastText": None}
+    assert out(monkeypatch, capsys, ["waiting"], waiting=[quiet]) == (
+        "  ?  alerts-prod  [group]\n    19:alerts-prod@thread.v2\n    : \n"
+    )
+
+
+def test_history(monkeypatch, capsys):
+    text = out(monkeypatch, capsys, ["history", "--chat", "alerts-prod"], history={"messages": [MESSAGE]})
+    assert text == (
+        "[2026-10-01 09:30] Ada Example (edited)  #1\n"
+        "  ## Incident\n"
+        "  disk full\n"
+        "  on node-1\n"
+        "  📎 df.png\n"
+        "  like 2 (you)  heart 1\n"
+        "\n"
+    )
+
+
+def test_history_of_a_bare_message(monkeypatch, capsys):
+    bare = {**MESSAGE, "edited": False, "subject": None, "text": None, "files": [], "reactions": []}
+    text = out(monkeypatch, capsys, ["history", "--chat", "x"], history={"messages": [bare]})
+    assert text == "[2026-10-01 09:30] Ada Example  #1\n\n"
+
+
+def test_search(monkeypatch, capsys):
+    hit = {"created": "2026-10-01T09:30:00Z", "from": "Ada Example", "chat": "alerts-prod", "text": "disk full"}
+    assert out(monkeypatch, capsys, ["search", "--query", "disk"], search=[hit]) == (
+        "[2026-10-01 09:30] Ada Example  in alerts-prod\n  disk full\n\n"
+    )
+
+
+def test_sections(monkeypatch, capsys):
+    section = {"name": "On call", "type": "UserCreated", "count": 2, "id": "f1"}
+    assert out(monkeypatch, capsys, ["sections"], sections=[section]) == "On call  [UserCreated]  2 item(s)  f1\n"
+
+
+def test_channels(monkeypatch, capsys):
+    rows = [
+        {"member": True, "teamName": "Acme", "channel": "General", "id": "19:a@thread.tacv2"},
+        {"member": False, "teamName": "Acme", "channel": "Hidden", "id": "19:b@thread.tacv2"},
+    ]
+    assert out(monkeypatch, capsys, ["channels"], channels=rows) == (
+        "✓ Acme / General  19:a@thread.tacv2\n  Acme / Hidden  19:b@thread.tacv2\n"
+    )
+
+
+def test_groups(monkeypatch, capsys):
+    groups = {"on-call": ["alerts-prod", "alerts-stage"], "all": ["general"]}
+    assert out(monkeypatch, capsys, ["groups"], groups=groups) == "all: general\non-call: alerts-prod, alerts-stage\n"
+
+
+def broadcast_result(dry: bool) -> dict:
+    return {
+        "dryRun": dry,
+        "group": "on-call",
+        "subject": None,
+        "html": "<p>hi</p>",
+        "targets": [
+            {"ref": "alerts-prod", "id": "19:a@thread.v2", "sent": not dry},
+            {"ref": "gone", "id": None, "error": "no chat matches 'gone'"},
+        ],
+    }
+
+
+def test_broadcast_dry_run(monkeypatch, capsys):
+    argv = ["broadcast", "--group", "on-call", "--text", "hi"]
+    text = out(monkeypatch, capsys, argv, broadcast=broadcast_result(True))
+    assert text == (
+        "  alerts-prod  19:a@thread.v2  would send\n"
+        "  gone    error: no chat matches 'gone'\n"
+        "\nDRY RUN — on-call, subject None:\n<p>hi</p>\n\nre-run with --yes to send\n"
+    )
+
+
+def test_broadcast_reads_the_file(monkeypatch, capsys, tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("from a file")
+    seen: list[str] = []
+
+    def broadcast(_group, text, *_rest):
+        seen.append(text)
+        return broadcast_result(False)
+
+    monkeypatch.setattr(cli, "op_broadcast", broadcast)
+    cli.main(["broadcast", "--group", "on-call", "--file", str(note), "--yes"])
+    assert seen == ["from a file"]
+    assert capsys.readouterr().out.startswith("  alerts-prod  19:a@thread.v2  sent\n")
+
+
+def test_send_with_images(monkeypatch, capsys):
+    sent = {"dryRun": False, "to": "alerts-prod", "html": "<p>hi</p>", "images": [IMAGE]}
+    text = out(monkeypatch, capsys, ["send", "--chat", "alerts-prod", "--text", "hi", "--yes"], send=sent)
+    assert text == "sent to alerts-prod\n  🖼 a.png (800×400)\n"
+
+
+@pytest.mark.parametrize(
+    ("dry", "remove", "shown"),
+    [
+        (
+            True,
+            False,
+            "DRY RUN — would add like on #1 by Ada Example in alerts-prod:\n  disk full\n\nre-run with --yes\n",
+        ),
+        (False, True, "done: take back like on #1 by Ada Example in alerts-prod:\n  disk full\n"),
+    ],
+)
+def test_react(monkeypatch, capsys, dry, remove, shown):
+    r = {"dryRun": dry, "remove": remove, "reaction": "like", "message": "1", "from": "Ada Example"}
+    r |= {"chat": "alerts-prod", "text": "disk full"}
+    assert out(monkeypatch, capsys, ["react", "--chat", "alerts-prod", "--message", "1"], react=r) == shown
+
+
+@pytest.mark.parametrize(
+    ("dry", "shown"),
+    [
+        (True, "DRY RUN — would set alerts-prod picture <- a.png (800×400)\n\nre-run with --yes\n"),
+        (False, "set alerts-prod picture <- a.png (800×400)\n"),
+    ],
+)
+def test_picture(monkeypatch, capsys, dry, shown):
+    r = {"dryRun": dry, "chat": "alerts-prod", "file": "a.png", "width": 800, "height": 400}
+    assert out(monkeypatch, capsys, ["picture", "--chat", "alerts-prod", "--file", "a.png"], picture=r) == shown
+
+
+def test_open_chat(monkeypatch, capsys):
+    chat = "19:me_00000000-0000-4000-8000-000000000001@unq.gbl.spaces"
+    assert out(monkeypatch, capsys, ["open-chat", "--user", "x"], open_chat=chat) == chat + "\n"
+
+
+def test_read(monkeypatch, capsys):
+    assert out(monkeypatch, capsys, ["read", "--chat", "x"], read=["19:a@thread.v2"]) == "marked read 19:a@thread.v2\n"
+
+
+@pytest.mark.parametrize(
+    ("argv", "op"),
+    [
+        (["section", "--name", "On call", "--chat", "x"], "section"),
+        (["notify", "--chat", "x", "--level", "off"], "notify"),
+        (["show-channel", "--chat", "x"], "show_channel"),
+    ],
+)
+def test_line_commands(monkeypatch, capsys, argv, op):
+    assert out(monkeypatch, capsys, argv, **{op: ["first", "second"]}) == "first\nsecond\n"
+
+
+def test_alias(monkeypatch, capsys):
+    aliases = {"prod": "19:a@thread.v2", "alerts": "19:b@thread.v2"}
+    assert out(monkeypatch, capsys, ["alias"], alias=aliases) == (
+        f"{'alerts':24} 19:b@thread.v2\n{'prod':24} 19:a@thread.v2\n"
+    )
+
+
+def test_login(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "login", lambda: "ada@acme.example")
+    cli.main(["login"])
+    assert capsys.readouterr().out == "logged in as ada@acme.example\n"
+
+
+def test_mcp_serves_over_stdio(monkeypatch):
+    transports: list[str] = []
+
+    class Server:
+        def run(self, transport: str) -> None:
+            transports.append(transport)
+
+    monkeypatch.setattr(cli, "build_server", Server)
+    cli.main(["mcp"])
+    assert transports == ["stdio"]
