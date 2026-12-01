@@ -1,10 +1,13 @@
 """The package metadata: the entry point, the one version source and `python -m cotilla`."""
 
+import json
 import subprocess
 import sys
 import tomllib
 from importlib.metadata import version
 from pathlib import Path
+
+import pytest
 
 import cotilla
 
@@ -44,3 +47,12 @@ def test_classifiers_list_every_supported_python():
 
 def test_project_urls():
     assert set(PYPROJECT["project"]["urls"]) == {"Homepage", "Repository", "Issues", "Changelog"}
+
+
+def test_server_json_versions_match():
+    path = ROOT / "server.json"
+    if not path.exists():
+        pytest.skip("server.json comes with the MCP Registry entry")
+    server = json.loads(path.read_text())
+    assert server["version"] == cotilla.__version__
+    assert [p["version"] for p in server["packages"]] == [cotilla.__version__]
