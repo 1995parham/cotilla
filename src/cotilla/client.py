@@ -220,9 +220,12 @@ class Teams:
             "properties": props,
         }
 
-    def send(self, conv: str, content: str, subject: str | None = None) -> dict:
-        """Post to a chat, a channel (a new post) or a channel thread (`<channel>;messageid=<post>`)."""
-        props = {"importance": "", **({"subject": subject} if subject else {})}
+    def send(self, conv: str, content: str, subject: str | None = None, props: dict | None = None) -> dict:
+        """Post to a chat, a channel (a new post) or a channel thread (`<channel>;messageid=<post>`).
+
+        `props` are more message properties, such as the `mentions` or the quoted `qtdMsgs` of a reply.
+        """
+        props = {"importance": "", **({"subject": subject} if subject else {}), **(props or {})}
         return self.call(
             "POST", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages", json=self._body(content, props)
         )

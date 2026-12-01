@@ -119,7 +119,10 @@ TOOL_CALLS = {
     "search": ({"query": "disk", "limit": 10, "full": True}, ("disk", 14, 50, 10, True)),
     "sections": ({"with_chats": True}, (None, True)),
     "channels": ({"team": "Acme"}, ("Acme",)),
-    "send": ({"chat": "alerts-prod", "text": "hi"}, ("alerts-prod", "hi", False, None, None, UPLOADS)),
+    "send": (
+        {"chat": "alerts-prod", "text": "hi", "reply_to": "7"},
+        ("alerts-prod", "hi", False, None, None, UPLOADS, "7"),
+    ),
     "react": ({"chat": "alerts-prod", "message": "1"}, ("alerts-prod", "1", "like", False, False)),
     "open_chat": ({"user": "8:orgid:x"}, ("8:orgid:x", False)),
     "picture": ({"chat": "alerts-prod", "file": "a.png"}, ("alerts-prod", "a.png", False, UPLOADS)),

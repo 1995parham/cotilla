@@ -176,8 +176,8 @@ class RecordingTeams:
         self.calls.append(("call", method, path, kw))
         return {}
 
-    def send(self, conv: str, content: str, subject: str | None = None) -> dict:
-        self.calls.append(("send", conv, content, subject))
+    def send(self, conv: str, content: str, subject: str | None = None, props: dict | None = None) -> dict:
+        self.calls.append(("send", conv, content, subject, *([props] if props else [])))
         return {"OriginalArrivalTime": 1}
 
     def edit(self, conv: str, message: str, content: str) -> None:

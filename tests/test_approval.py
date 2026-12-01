@@ -255,7 +255,15 @@ def test_show_channel_asks_before_it_acts(chats):
 
 def test_the_context_stays_out_of_the_schema():
     tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
-    assert set(tools["send"].input_schema["properties"]) == {"chat", "text", "yes", "thread", "images", "confirm"}
+    assert set(tools["send"].input_schema["properties"]) == {
+        "chat",
+        "text",
+        "yes",
+        "thread",
+        "images",
+        "confirm",
+        "reply_to",
+    }
     assert tools["send"].input_schema["required"] == ["chat", "text"]
     assert (tools["send"].description or "").startswith("Send markdown as the user.")
 

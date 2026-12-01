@@ -253,12 +253,14 @@ def named(r: dict, key: str) -> str:
 
 
 def _send(args: argparse.Namespace) -> None:
-    r = op_send(args.chat, args.text, args.yes, args.html, args.thread, args.image)
+    r = op_send(args.chat, args.text, args.yes, args.html, args.thread, args.image, reply_to=args.reply_to)
     pics = "".join(f"\n  🖼 {x['path']} ({x['width']}×{x['height']})" for x in r["images"])
+    quoted = r.get("replyTo")
+    reply = f"\nin reply to {quoted['from']} #{quoted['id']}: {quoted['text']}" if quoted else ""
     print(
-        f"DRY RUN — would post to {named(r, 'to')}:\n{r['html']}{pics}\n\nre-run with --yes to send"
+        f"DRY RUN — would post to {named(r, 'to')}:{reply}\n{r['html']}{pics}\n\nre-run with --yes to send"
         if r["dryRun"]
-        else f"sent to {named(r, 'to')}{pics}"
+        else f"sent to {named(r, 'to')}{reply}{pics}"
     )
 
 
@@ -437,6 +439,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s = sub.add_parser("send", help="send markdown to a chat (dry run without --yes)")
     s.add_argument("--chat", required=True)
     s.add_argument("--thread", help="channel post id to reply under")
+    s.add_argument("--reply-to", help="a message id of the chat to quote above the text, as Teams' Reply does")
     s.add_argument("--text", required=True)
     s.add_argument("--html", action="store_true", help="--text is HTML, sent as it is, unsanitised")
     s.add_argument("--image", action="append", default=[], help="a PNG or JPEG shown inline, repeatable")

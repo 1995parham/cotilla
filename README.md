@@ -117,9 +117,12 @@ cotilla history --chat "Team" --limit 5                          # each message 
 cotilla react --chat "Team" --message 1795… --emoji 👍           # dry run; add --yes
 cotilla react --chat "Team" --message 1795… --emoji like --remove --yes
 cotilla send --chat "Team" --text "The report:" --image page1.png --image page2.png
+cotilla send --chat "Team" --reply-to 1795… --text "done"     # quote that message above the text
 cotilla open-chat --user <entra object id>                       # dry run; --yes returns the id, created when missing
 cotilla picture --chat "Team" --file logo.png                    # dry run; you must be the chat's admin
 ```
+
+`send --reply-to <message id>` quotes one message of a chat above the text, as the Reply of the Teams client does: the quote names who wrote it and shows the start of its text, and the dry run shows the message it quotes. A deleted message, a call or a roster event cannot be quoted, and a channel takes no quote: reply under the post with `--thread` instead. The MCP `send` takes the same as `reply_to`.
 
 `send` and `broadcast` take markdown. HTML in it is shown as text, not sent as tags, so `List<String>` arrives as written and no hidden tag goes out in your name; code spans and fences are left as they are. `--html` sends the text as HTML exactly as given, unsanitised, and only the command line has it.
 

@@ -797,6 +797,31 @@ def body_html(text: str, raw_html: bool = False) -> str:
     return markdown.markdown(escape_html(text), extensions=["fenced_code", "tables", "nl2br"])
 
 
+REPLY_PREVIEW = 150  # characters of the quoted message that a reply shows, as the Teams client cuts it
+
+
+def reply_quote(message: dict) -> str:
+    """The quote a reply to `message` (a row of `simplify_msg`) starts with, as the Teams client writes it."""
+    mid, mri = str(message["id"]), message["fromId"]
+    if not mid.isdigit():
+        raise CotillaError(f"cannot quote message {mid!r}: a message id is digits")
+    who = html.escape(message["from"] or mri, quote=False)
+    said = html.escape(snippet(message["text"], "", REPLY_PREVIEW), quote=False)
+    return (
+        f'<blockquote itemscope itemtype="http://schema.skype.com/Reply" itemid="{mid}">'
+        f'<strong itemprop="mri" itemid="{html.escape(mri)}">{who}</strong>'
+        f'<span itemprop="time" itemid="{mid}"></span>'
+        f'<p itemprop="preview">{said}</p></blockquote>\n'
+    )
+
+
+def quoted_property(message: dict) -> list[dict]:
+    """The `qtdMsgs` property of a reply to `message`: the message it quotes, by id, sender and time."""
+    at = instant(message["created"])
+    ms = int(at.timestamp() * 1000) if at else int(message["id"])
+    return [{"messageId": int(message["id"]), "sender": message["fromId"], "time": ms}]
+
+
 def thread_id(conv: str, thread: str | None) -> str:
     return f"{conv};messageid={thread}" if thread else conv
 

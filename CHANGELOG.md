@@ -11,6 +11,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `catchup`, the messages each unread chat got since its read mark, and `mentions`, who @mentioned you.
 - `calls`, the Teams calls going on now in the recently active chats (a call start with no end), with `--ended` for the calls that ended in the window, their duration and participants; a command and a read-only MCP tool.
 - `get`, one message by its id or its Teams link with the messages around it, and `replies`, one channel thread.
+- `send --reply-to` (MCP `reply_to`), a reply that quotes one message of a chat, as the Teams client's Reply does.
 - `image`, the inline images of one message: saved as files by the command, and returned as images by the read-only MCP tool, so an agent can look at a screenshot; `--small` takes the preview Teams keeps of each.
 - A Teams `link` on every message and search hit, and every `--chat` takes such a link.
 - `kind`, `images`, `mentions` and `mentionsMe` on every message, and a placeholder text for images, files, calls and recordings.

@@ -376,18 +376,23 @@ def _add_writes(server: "MCPServer") -> None:
         thread: str | None = None,
         images: list[str] | None = None,
         confirm: str | None = None,
+        reply_to: str | None = None,
     ) -> dict:
         """Send markdown as the user. A dry run unless yes is true: show the user the preview, and pass its
         `confirm` back with yes once they agree. images: PNG or JPEG files from the folder COTILLA_UPLOAD_DIR
-        names (images are refused without it), shown inline below the text."""
+        names (images are refused without it), shown inline below the text. reply_to: a message id of the
+        chat, quoted above the text as Teams' Reply does (in a channel, use thread: the post's id)."""
         root = _upload_dir(images or [])
-        r = await _off_loop(op_send, chat, text, False, thread=thread, images=images, upload_dir=root)
+        kw = {"thread": thread, "images": images, "upload_dir": root, "reply_to": reply_to}
+        r = await _off_loop(op_send, chat, text, False, **kw)
         if not yes:
             return r
         pics = "".join(f"\n  image: {x['path']}" for x in r["images"])
-        question = f"Send this as you to {_shown(r['title'], r['to'])}?\n\n{text}{pics}"
+        quoted = r.get("replyTo")
+        reply = f"\n\nIn reply to {quoted['from']}: {quoted['text']}" if quoted else ""
+        question = f"Send this as you to {_shown(r['title'], r['to'])}?{reply}\n\n{text}{pics}"
         token = await _approve(ctx, question, r, confirm)
-        return await _off_loop(op_send, chat, text, True, thread=thread, images=images, confirm=token, upload_dir=root)
+        return await _off_loop(op_send, chat, text, True, confirm=token, **kw)
 
     @server.tool(annotations=ow)
     @_surface_async

@@ -42,8 +42,10 @@ from cotilla.text import (
     one_on_one_title,
     other_member,
     parse_link,
+    quoted_property,
     reaction_key,
     reorder,
+    reply_quote,
     simplify_msg,
     snippet,
     stamp,
@@ -798,12 +800,15 @@ def op_send(
     images: list[str] | None = None,
     confirm: str | None = None,
     upload_dir: Path | None = None,
+    reply_to: str | None = None,
 ) -> dict:
     """Send text, and PNG or JPEG files shown inline below it (read whole and uploaded only when yes).
 
-    The dry run returns the target, its title and kind, and a `confirm` token; a confirmed call that
-    passes `confirm` is refused when its target or content no longer matches that preview. With
-    `upload_dir`, every image must come from that folder.
+    `reply_to`, a message id of the chat, quotes that message above the text, as the Teams client's
+    Reply does; in a channel, a reply goes under its post with `thread` instead. The dry run returns
+    the target, its title and kind, the quoted message as `replyTo`, and a `confirm` token; a
+    confirmed call that passes `confirm` is refused when its target or content no longer matches
+    that preview. With `upload_dir`, every image must come from that folder.
     """
     pics: list[tuple[str, bytes, str, str, int, int]] = []
     for p in images or []:
@@ -813,17 +818,35 @@ def op_send(
     x = target_of(t, chat)
     target = thread_id(x["id"], thread)
     content = body_html(text, raw_html)
+    props: dict[str, Any] = {}
+    replied = None
+    if reply_to:
+        quoted = quotable(t, x, reply_to)
+        content = reply_quote(quoted) + content
+        props["qtdMsgs"] = quoted_property(quoted)
+        replied = {"id": quoted["id"], "from": quoted["from"], "text": snippet(quoted["text"], "")}
     shown = [{"path": p, "type": ct, "width": w, "height": h} for p, _, _, ct, w, h in pics]
     token = confirm_token("send", target, content, *(f"{p}|{mark}" for p, _, mark, *_ in pics))
-    out = {"to": target, "title": x["title"], "kind": x["kind"], "images": shown}
+    out = {"to": target, "title": x["title"], "kind": x["kind"], "images": shown, "replyTo": replied}
     if not yes:
         return {"dryRun": True, **out, "html": content, "confirm": token}
     check_confirm(confirm, token)
     for p, data, _, ct, w, h in pics:
         url = t.ams_upload(x["id"], data, ct, "pish/image", "imgpsh", "imgo")
         content += img_tag(url, w, h, Path(p).stem)
-    t.send(target, content)
+    t.send(target, content, props=props or None)
     return {"dryRun": False, **out}
+
+
+def quotable(t: Teams, x: dict, message: str) -> dict:
+    """The message of chat `x` (a target_of row) that a reply quotes; a CotillaError for a channel's
+    or for a message that is deleted or is not one people wrote."""
+    if x["kind"] == "channel":
+        raise CotillaError("a channel takes no quoted reply: reply under the post with thread instead")
+    m = find_message(t, x["id"], message)
+    if m["deleted"] or not chatty(m) or m["kind"] == "call":
+        raise CotillaError(f"message {message} cannot be quoted: it is deleted, a call or an event")
+    return m
 
 
 MESSAGE_DEPTH = 500  # how far back a message is looked for when it cannot be fetched by its id
