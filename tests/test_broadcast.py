@@ -53,7 +53,8 @@ def test_unknown_group(groups):
 
 def test_dry_run_sends_nothing(groups):
     r = ops.op_broadcast("on-call", "**hi**", subject="Handover")
-    assert r["dryRun"] is True and groups.sent == []
+    assert r["dryRun"] is True
+    assert groups.sent == []
     assert "<strong>hi</strong>" in r["html"]
     assert [x["id"] for x in r["targets"]] == ["19:handover@thread.tacv2", "19:broken@thread.v2", None]
 
@@ -63,5 +64,7 @@ def test_one_failure_does_not_stop_the_others(groups):
     assert groups.sent == [("19:handover@thread.tacv2", "Handover")]
     by_ref = {x["ref"]: x for x in r["targets"]}
     assert by_ref["handover"]["sent"] is True
-    assert by_ref["19:broken@thread.v2"]["sent"] is False and "403" in by_ref["19:broken@thread.v2"]["error"]
-    assert "sent" not in by_ref["nobody"] and "no chat" in by_ref["nobody"]["error"]
+    assert by_ref["19:broken@thread.v2"]["sent"] is False
+    assert "403" in by_ref["19:broken@thread.v2"]["error"]
+    assert "sent" not in by_ref["nobody"]
+    assert "no chat" in by_ref["nobody"]["error"]

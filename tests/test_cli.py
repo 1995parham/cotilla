@@ -112,7 +112,8 @@ def test_mcp_tool_annotations():
 
 def test_react_defaults_to_like():
     args = cli.build_parser().parse_args(["react", "--chat", "x", "--message", "1"])
-    assert args.emoji == "like" and args.remove is False
+    assert args.emoji == "like"
+    assert args.remove is False
 
 
 def test_send_takes_several_images():

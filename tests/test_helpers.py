@@ -33,7 +33,9 @@ def test_card_texts_without_card():
 def test_simplify_msg_uses_card_text():
     m = {"id": "1", "imdisplayname": "Workflows", "messagetype": "RichText/Html", "content": card("alert")}
     s = text.simplify_msg(m, ME)
-    assert s["text"] == "alert" and s["card"] is True and s["mine"] is False
+    assert s["text"] == "alert"
+    assert s["card"] is True
+    assert s["mine"] is False
 
 
 def test_kind():
@@ -62,7 +64,9 @@ def conv(cid, last_from, ts, mine=False, read_ms=0):
 
 def test_summarise_unread():
     s = text.summarise(conv("19:g@thread.v2", "Ali", "2026-11-22T10:00:00Z"), ME)
-    assert s["unread"] is True and s["kind"] == "group" and s["lastFrom"] == "Ali"
+    assert s["unread"] is True
+    assert s["kind"] == "group"
+    assert s["lastFrom"] == "Ali"
 
 
 def test_summarise_own_message_is_read():

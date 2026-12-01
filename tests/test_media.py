@@ -95,7 +95,8 @@ def test_image_info():
 
 def test_img_tag_scales_down_wide_images():
     tag = text.img_tag("https://ams/x", 2400, 1200, "a & b")
-    assert 'width="800" height="400"' in tag and 'alt="a &amp; b"' in tag
+    assert 'width="800" height="400"' in tag
+    assert 'alt="a &amp; b"' in tag
     assert 'itemtype="http://schema.skype.com/AMSImage"' in tag
 
 
