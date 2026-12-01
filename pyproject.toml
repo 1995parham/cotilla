@@ -51,6 +51,8 @@ dev = [
     "ty>=0.0.107",
     "types-requests",
     "types-markdown",
+    "pytest-cov>=7.1",
+    "responses>=0.26",
 ]
 
 [tool.pytest.ini_options]
