@@ -54,6 +54,8 @@ dev = [
     "pytest-cov>=7.1",
     "responses>=0.26",
     "jsonschema>=4.26",
+    "pyyaml>=6.0",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [tool.pytest.ini_options]
