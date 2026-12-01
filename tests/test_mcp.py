@@ -103,6 +103,7 @@ TOOL_CALLS = {
 # what each operation returns, in the shape its tool declares
 RETURNS = {
     "open_chat": "19:x",
+    "search": {"hits": [], "skipped": []},
     **{key: {} for key in ("whoami", "history", "send", "react", "picture", "broadcast", "groups")},
 }
 

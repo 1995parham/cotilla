@@ -86,19 +86,28 @@ def op_waiting(days: int = 7, ignore: tuple[str, ...] = ()) -> list[dict]:
     return waiting_from(list_chats(t, 400), t.sk.get("name"), since, ignore)
 
 
-def op_search(query: str, days: int = 14, chats: int = 50) -> list[dict]:
-    """The chat service has no search endpoint: scan the history of recently active conversations."""
+def op_search(query: str, days: int = 14, chats: int = 50) -> dict:
+    """The chat service has no search endpoint: scan the history of recently active conversations.
+
+    {"hits": [...], "skipped": [{"chatId", "chat", "error"}]}: a chat that cannot be read, one the
+    user left or one still throttled after the retries, is skipped and named, and the others are kept.
+    """
     t = Teams()
     since = datetime.fromtimestamp(time.time() - days * 86400).astimezone().isoformat()
-    q, hits = query.casefold(), []
+    q, hits, skipped = query.casefold(), [], []
     for x in list_chats(t, chats):
         if (x["last"] or "") < since:
             continue
-        for m in t.messages(x["id"], 1000, since):
+        try:
+            messages = t.messages(x["id"], 1000, since)
+        except CotillaError as e:
+            skipped.append({"chatId": x["id"], "chat": x["title"], "error": str(e)})
+            continue
+        for m in messages:
             s = simplify_msg(m, t.sk.get("me"))
             if chatty(s) and q in (s["text"] or "").casefold():
                 hits.append({"chat": x["title"], "chatId": x["id"], **s})
-    return sorted(hits, key=lambda h: h["created"] or "")
+    return {"hits": sorted(hits, key=lambda h: h["created"] or ""), "skipped": skipped}
 
 
 def op_sections(name: str | None = None, with_chats: bool = False) -> list[dict]:

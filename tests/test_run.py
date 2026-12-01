@@ -85,9 +85,14 @@ def test_history_of_a_bare_message(monkeypatch, capsys):
 
 def test_search(monkeypatch, capsys):
     hit = {"created": "2026-10-01T09:30:00Z", "from": "Ada Example", "chat": "alerts-prod", "text": "disk full"}
-    assert out(monkeypatch, capsys, ["search", "--query", "disk"], search=[hit]) == (
+    skipped = {"chatId": "19:old@thread.v2", "chat": "old-team", "error": "chatsvc GET … -> HTTP 403"}
+    found = {"hits": [hit], "skipped": [skipped]}
+    assert out(monkeypatch, capsys, ["search", "--query", "disk"], search=found) == (
         "[2026-10-01 09:30] Ada Example  in alerts-prod\n  disk full\n\n"
     )
+    monkeypatch.setattr(cli, "op_search", lambda *_a: found)
+    cli.main(["search", "--query", "disk"])
+    assert capsys.readouterr().err == "skipped old-team: chatsvc GET … -> HTTP 403\n"
 
 
 def test_sections(monkeypatch, capsys):

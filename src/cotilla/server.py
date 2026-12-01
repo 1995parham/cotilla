@@ -100,8 +100,12 @@ def build_server() -> "MCPServer":  # noqa: C901 - one nested function per tool
 
     @server.tool(annotations=ro)
     @_surface
-    def search(query: str, days: int = 14, chats: int = 50) -> list[dict]:
-        """Substring search over the recent history of the most recently active conversations."""
+    def search(query: str, days: int = 14, chats: int = 50) -> dict:
+        """Substring search over the recent history of the most recently active conversations.
+
+        Returns {"hits": [...], "skipped": [{"chatId", "chat", "error"}]}: a chat that could not be
+        read is named in `skipped`, and the hits of the others are kept.
+        """
         return op_search(query, days, chats)
 
     @server.tool(annotations=ro)

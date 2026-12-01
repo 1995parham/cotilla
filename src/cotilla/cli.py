@@ -105,12 +105,15 @@ def _history(args: argparse.Namespace) -> None:
     emit(op_history(args.chat, args.since, args.limit, args.thread), args.json, print_messages)
 
 
+def print_search(found: dict) -> None:
+    for h in found["hits"]:
+        print(f"[{when(h['created'])}] {h['from']}  in {h['chat']}\n  {h['text'][:300]}\n")
+    for x in found["skipped"]:
+        print(f"skipped {x['chat']}: {x['error']}", file=sys.stderr)
+
+
 def _search(args: argparse.Namespace) -> None:
-    emit(
-        op_search(args.query, args.days, args.chats),
-        args.json,
-        lambda hs: [print(f"[{when(h['created'])}] {h['from']}  in {h['chat']}\n  {h['text'][:300]}\n") for h in hs],
-    )
+    emit(op_search(args.query, args.days, args.chats), args.json, print_search)
 
 
 def _sections(args: argparse.Namespace) -> None:
