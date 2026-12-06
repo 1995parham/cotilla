@@ -38,6 +38,7 @@ MINIMAL = {
     "section": ["--name", "x", "--chat", "y"],
     "notify": ["--chat", "x", "--level", "off"],
     "show-channel": ["--chat", "x"],
+    "leave": ["--chat", "x"],
     "alias": [],
     "image": ["--chat", "x", "--message", "1"],
     "groups": [],
@@ -115,6 +116,7 @@ def test_mcp_tools():
         "section",
         "notify",
         "show_channel",
+        "leave",
         "groups",
         "image",
         "broadcast",
@@ -145,6 +147,7 @@ def test_mcp_tool_annotations():
     assert annotations("groups").read_only_hint is True
     assert annotations("broadcast").open_world_hint is True
     assert annotations("show_channel").read_only_hint is False
+    assert annotations("leave").destructive_hint is True
     assert annotations("react").open_world_hint is True
     assert annotations("picture").open_world_hint is True
 

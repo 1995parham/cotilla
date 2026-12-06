@@ -1346,3 +1346,39 @@ def op_alias(set_: tuple[str, str] | None = None, unset: str | None = None) -> d
     if set_ or unset:
         config.write_private(config.ALIASES, json.dumps(aliases, ensure_ascii=False, indent=2) + "\n")
     return aliases
+
+
+def op_leave(chats: list[str], yes: bool = False, confirm: str | None = None) -> dict:
+    """Leave group chats and teams, the way the client's 'Leave' does.
+
+    A channel names its team: Teams cannot leave one standard channel, so the user leaves the team
+    with all its channels, which the dry run lists. A one-on-one cannot be left. The other members
+    see the user go, and a private team or chat takes them back only when someone adds them again:
+    a dry run unless yes; see op_send.
+    """
+    t = Teams()
+    teams: list[dict] | None = None
+    leaving: list[dict] = []
+    for ref in chats:
+        row = find_chat(t, ref, write=True)
+        cid = row["id"]
+        if row["kind"] == "channel":
+            teams = t.teams() if teams is None else teams
+            team = next((x for x in teams if any(c["id"] == cid for c in x.get("channels", []))), None)
+            if not team:
+                raise CotillaError(f"{cid} is not a channel of any of your teams")
+            channels = sorted(c["displayName"] for c in team.get("channels", []))
+            target = {"id": team["id"], "kind": "team", "title": team["displayName"], "channels": channels}
+        elif row["kind"] in ("group", "meeting"):
+            target = {"id": cid, "kind": row["kind"], "title": row.get("title")}
+        else:
+            raise CotillaError(f"{cid} is a {row['kind']} conversation, which cannot be left")
+        if all(x["id"] != target["id"] for x in leaving):
+            leaving.append(target)
+    token = confirm_token("leave", *(x["id"] for x in leaving))
+    if not yes:
+        return {"dryRun": True, "left": leaving, "confirm": token}
+    check_confirm(confirm, token)
+    for x in leaving:
+        t.leave(x["id"])
+    return {"dryRun": False, "left": leaving}

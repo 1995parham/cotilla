@@ -132,6 +132,7 @@ TOOL_CALLS = {
     "section": ({"name": "On call", "chats": ["x"]}, ("On call", ["x"], None)),
     "notify": ({"chats": ["x"], "level": "off"}, (["x"], "off")),
     "show_channel": ({"chats": ["x"]}, (["x"], False)),
+    "leave": ({"chats": ["x"]}, (["x"], False)),
 }
 # what each operation returns, in the shape its tool declares
 RETURNS = {
@@ -155,6 +156,7 @@ RETURNS = {
             "broadcast",
             "groups",
             "show_channel",
+            "leave",
         )
     },
 }

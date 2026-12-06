@@ -32,6 +32,7 @@ from cotilla.ops import (
     op_groups,
     op_history,
     op_image,
+    op_leave,
     op_mentions,
     op_notify,
     op_open_chat,
@@ -327,6 +328,21 @@ def _show_channel(args: argparse.Namespace) -> None:
         print_lines([f"shown {x}" for x in lines])
 
 
+def left_line(x: dict) -> str:
+    """One conversation `leave` leaves, and for a team the channels that go with it."""
+    line = f"{x['kind']} {named(x, 'id')}"
+    return line + (f": {', '.join(x['channels'])}" if x.get("channels") else "")
+
+
+def _leave(args: argparse.Namespace) -> None:
+    r = op_leave(args.chat, args.yes)
+    lines = [left_line(x) for x in r["left"]]
+    if r["dryRun"]:
+        print_lines(["DRY RUN — would leave:", *(f"  {x}" for x in lines), "", "re-run with --yes"])
+    else:
+        print_lines([f"left {x}" for x in lines])
+
+
 def _alias(args: argparse.Namespace) -> None:
     for k, v in sorted(op_alias(tuple(args.set) if args.set else None, args.unset).items()):
         print(f"{k:24} {v}")
@@ -361,6 +377,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "section": _section,
     "notify": _notify,
     "show-channel": _show_channel,
+    "leave": _leave,
     "alias": _alias,
 }
 
@@ -498,6 +515,9 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--chat", action="append", required=True)
     s.add_argument("--level", choices=list(NOTIFY), required=True)
     s = sub.add_parser("show-channel", help="join and show a channel the team list hides (dry run without --yes)")
+    s.add_argument("--chat", action="append", required=True)
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("leave", help="leave a group chat, or the team of a channel (dry run without --yes)")
     s.add_argument("--chat", action="append", required=True)
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("alias", help="name a conversation once")

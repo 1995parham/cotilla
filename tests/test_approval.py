@@ -203,6 +203,7 @@ def test_every_write_asks_before_it_acts(chats, name, arguments, question):
         ("react", {"chat": "alerts-prod", "message": "1"}),
         ("open_chat", {"user": "00000000-0000-4000-8000-000000000002"}),
         ("show_channel", {"chats": [PROD]}),
+        ("leave", {"chats": [PROD]}),
     ],
 )
 def test_every_write_needs_the_token(chats, name, arguments):
@@ -251,6 +252,15 @@ def test_show_channel_asks_before_it_acts(chats):
     assert not result.is_error, text(result)
     assert answers.questions == [f"Join and show these channels?\n  Acme / General  {PROD}"]
     assert [c[0] for c in chats.calls] == ["call", "set_property"]
+
+
+@pytest.mark.usefixtures("world")
+def test_leave_asks_before_it_acts(chats):
+    answers = Answers("accept")
+    result = call("leave", {"chats": [PROD], "yes": True}, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == [f"Leave these?\n  group {PROD}"]
+    assert chats.calls == [("leave", PROD)]
 
 
 def test_the_context_stays_out_of_the_schema():

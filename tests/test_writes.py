@@ -214,6 +214,48 @@ def test_show_channel_refuses_what_is_not_a_channel(hidden):
     assert hidden.calls == []
 
 
+GENERAL = "19:general@thread.tacv2"
+
+
+@pytest.fixture
+def team(chats):
+    chats._channels = {
+        GENERAL: {"team": GENERAL, "teamName": "Acme", "channel": "Support", "tenant": "x"},
+        HIDDEN: {"team": GENERAL, "teamName": "Acme", "channel": "Announcements", "tenant": "x"},
+    }
+    return chats
+
+
+def test_leave_is_a_dry_run_until_yes(team):
+    r = ops.op_leave(["alerts-prod", "Acme / Support"])
+    assert r["left"] == [
+        {"id": PROD, "kind": "group", "title": "alerts-prod"},
+        {"id": GENERAL, "kind": "team", "title": "Acme", "channels": ["Announcements", "Support"]},
+    ]
+    assert team.calls == []
+    ops.op_leave(["alerts-prod", "Acme / Support"], yes=True, confirm=r["confirm"])
+    assert team.calls == [("leave", PROD), ("leave", GENERAL)]
+
+
+def test_leave_takes_any_channel_as_its_team_once(team):
+    r = ops.op_leave([GENERAL, HIDDEN], yes=True)
+    assert [x["id"] for x in r["left"]] == [GENERAL]
+    assert team.calls == [("leave", GENERAL)]
+
+
+def test_leave_refuses_a_one_on_one(team):
+    with pytest.raises(CotillaError, match="oneOnOne conversation, which cannot be left"):
+        ops.op_leave(["19:me_x@unq.gbl.spaces"], yes=True)
+    assert team.calls == []
+
+
+def test_leave_refuses_a_changed_target(team):
+    r = ops.op_leave(["alerts-prod"])
+    with pytest.raises(CotillaError):
+        ops.op_leave([GENERAL], yes=True, confirm=r["confirm"])
+    assert team.calls == []
+
+
 @pytest.fixture
 def uploads(tmp_path):
     folder = tmp_path / "uploads"

@@ -9,6 +9,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - The `cotilla` package on PyPI, with a `cotilla` command and `python -m cotilla`, for Python 3.12, 3.13 and 3.14.
 - An MCP server (`cotilla mcp`) that serves the same operations as tools, and a `server.json` entry for the MCP Registry.
 - `catchup`, the messages each unread chat got since its read mark, and `mentions`, who @mentioned you.
+- `leave`, which leaves a group or meeting chat, or the team of a channel with all its channels (Teams cannot leave one channel); a dry run until `--yes`, like every other write, and an MCP tool.
 - `calls`, the Teams calls going on now in the recently active chats (a call start with no end), with `--ended` for the calls that ended in the window, their duration and participants; a command and a read-only MCP tool.
 - `get`, one message by its id or its Teams link with the messages around it, and `replies`, one channel thread.
 - Real @mentions in `send`, `broadcast` and `edit`: `@[Full Name]` (a member cotilla knows by name) or `@[Label](<object id>)` notifies that person, and the dry run lists who a mention notifies.

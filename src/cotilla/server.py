@@ -30,6 +30,7 @@ from cotilla.ops import (
     op_groups,
     op_history,
     op_image,
+    op_leave,
     op_mentions,
     op_notify,
     op_open_chat,
@@ -52,15 +53,16 @@ if TYPE_CHECKING:
 INSTRUCTIONS = """\
 These tools act on the user's own Microsoft Teams account: what they send appears as the user.
 
-- `send`, `broadcast`, `react`, `picture`, `open_chat` and `show_channel` are DRY RUNS unless
-  `yes` is true. Show the user the recipient and the exact text (or the message and the
+- `send`, `broadcast`, `react`, `picture`, `open_chat`, `show_channel` and `leave` are DRY RUNS
+  unless `yes` is true. Show the user the recipient and the exact text (or the message and the
   reaction, and who an @[Name] mention notifies) from the preview, and call again with
   `yes: true` and the preview's `confirm` token only after they agree. The call is refused when
   the target or the text changed since the preview. A client that can show a form asks the user
   itself before the write goes out.
 - `react` takes a message id from `history`; `history` lists each message's reactions.
 - `open_chat` makes the one-on-one chat with a person (object id or MRI) that `send` then uses;
-  `show_channel` joins channels the team list hides.
+  `show_channel` joins channels the team list hides; `leave` leaves a group chat, or the whole
+  team of a channel (Teams cannot leave one channel): tell the user which channels go with it.
 - `chat` takes a conversation id, a Teams message link, an alias or a title. Reads take a part
   of a title; writes take only the whole title. A one-on-one is titled with the other person's
   name once cotilla has read a message of theirs, else "1:1 with" the start of their id. A
@@ -86,7 +88,7 @@ EXPERIMENTAL_NOTE = """
 MCP_IMAGE_MAX = 4 * 2**20  # bytes: a larger full-size image is sent as its small preview instead
 READONLY_NOTE = """
 - This server is READ-ONLY (COTILLA_READONLY): it has none of the tools that write or change
-  settings, so it cannot send, react, join or mark anything read."""
+  settings, so it cannot send, react, join, leave or mark anything read."""
 
 
 def _surface[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
@@ -470,7 +472,19 @@ def _add_writes(server: "MCPServer") -> None:
         token = await _approve(ctx, question, r, confirm)
         return await _off_loop(op_broadcast, group, text, True, subject, confirm=token)
 
-    @server.tool(annotations=ow)
+
+def _left(x: dict) -> str:
+    """One conversation `leave` leaves, and for a team the channels that go with it."""
+    line = f"{x['kind']} {_shown(x['title'], x['id'])}"
+    return line + (f": {', '.join(x['channels'])}" if x.get("channels") else "")
+
+
+def _add_membership(server: "MCPServer") -> None:
+    """The tools that join or leave, which the other members see: each a dry run unless approved."""
+    from mcp.server.mcpserver import Context  # noqa: PLC0415 - imported only when the server runs
+    from mcp.types import ToolAnnotations  # noqa: PLC0415 - imported only when the server runs
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
     @_surface_async
     async def show_channel(chats: list[str], ctx: Context, yes: bool = False, confirm: str | None = None) -> dict:
         """Join and show standard channels that the team list hides. Joining adds the user to the
@@ -482,6 +496,24 @@ def _add_writes(server: "MCPServer") -> None:
         names = "".join(f"\n  {x['team']} / {x['channel']}  {x['id']}" for x in r["channels"])
         token = await _approve(ctx, f"Join and show these channels?{names}", r, confirm)
         return await _off_loop(op_show_channel, chats, True, confirm=token)
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True))
+    @_surface_async
+    async def leave(chats: list[str], ctx: Context, yes: bool = False, confirm: str | None = None) -> dict:
+        """Leave group chats, and the teams of channels: a channel names its whole team, with every
+        channel the preview lists, as Teams cannot leave one channel. A one-on-one cannot be left. The
+        other members see the user go, and a private team or chat takes them back only when someone
+        adds them: a dry run unless yes is true; pass the preview's `confirm` back with yes."""
+        r = await _off_loop(op_leave, chats, False)
+        if not yes:
+            return r
+        names = "".join(
+            f"\n  {x['kind']} {_shown(x['title'], x['id'])}"
+            + (f": {', '.join(x['channels'])}" if x.get("channels") else "")
+            for x in r["left"]
+        )
+        token = await _approve(ctx, f"Leave these?{names}", r, confirm)
+        return await _off_loop(op_leave, chats, True, confirm=token)
 
 
 def _add_experimental_writes(server: "MCPServer") -> None:
@@ -562,6 +594,7 @@ def build_server() -> "MCPServer":
     _add_reads(server)
     if not config.READONLY:
         _add_writes(server)
+        _add_membership(server)
         _add_settings(server)
         if config.EXPERIMENTAL:
             _add_experimental_writes(server)

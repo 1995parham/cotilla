@@ -255,6 +255,28 @@ def test_show_channel(monkeypatch, capsys, dry, shown):
     assert out(monkeypatch, capsys, ["show-channel", "--chat", "x"], show_channel=r) == shown
 
 
+LEFT = [
+    {"id": "19:a@thread.v2", "kind": "group", "title": "Lunch"},
+    {"id": "19:g@thread.tacv2", "kind": "team", "title": "Acme", "channels": ["General", "Hidden"]},
+]
+
+
+@pytest.mark.parametrize(
+    ("dry", "shown"),
+    [
+        (
+            True,
+            "DRY RUN — would leave:\n  group Lunch (19:a@thread.v2)\n"
+            "  team Acme (19:g@thread.tacv2): General, Hidden\n\nre-run with --yes\n",
+        ),
+        (False, "left group Lunch (19:a@thread.v2)\nleft team Acme (19:g@thread.tacv2): General, Hidden\n"),
+    ],
+)
+def test_leave(monkeypatch, capsys, dry, shown):
+    r = {"dryRun": dry, "left": LEFT}
+    assert out(monkeypatch, capsys, ["leave", "--chat", "x"], leave=r) == shown
+
+
 def test_read(monkeypatch, capsys):
     done = {
         "read": ["19:a@thread.v2"],

@@ -171,6 +171,14 @@ class RecordingTeams:
     def channels(self) -> dict[str, dict]:
         return self._channels
 
+    def teams(self) -> list[dict]:
+        """The teams of `_channels`, in the shape of the team list."""
+        out: dict[str, dict] = {}
+        for cid, c in self._channels.items():
+            team = out.setdefault(c["team"], {"id": c["team"], "displayName": c["teamName"], "channels": []})
+            team["channels"].append({"id": cid, "displayName": c["channel"]})
+        return list(out.values())
+
     # writes
 
     def call(self, method: str, path: str, **kw: Any) -> dict:
@@ -191,6 +199,9 @@ class RecordingTeams:
 
     def delete(self, conv: str, message: str) -> None:
         self.calls.append(("delete", conv, message))
+
+    def leave(self, conv: str) -> None:
+        self.calls.append(("leave", conv))
 
     def set_property(
         self, conv: str, name: str, value: str, params: dict | None = None, headers: dict | None = None

@@ -240,6 +240,10 @@ class Teams:
         thread = self.call("GET", f"/v1/threads/{quote(conv, safe='')}", params={"view": "msnp24Equivalent"})
         return [m["id"] for m in thread.get("members") or [] if isinstance(m, dict) and m.get("id")]
 
+    def leave(self, conv: str) -> None:
+        """Take the user off a thread's member list: a group chat, or a team by its id (its General channel's)."""
+        self.call("DELETE", f"/v1/threads/{quote(conv, safe='')}/members/{self.sk['me']}")
+
     def delete(self, conv: str, message: str) -> None:
         """Delete one of the user's messages; it stays in the history as deleted. Experimental, like `message`."""
         self.call("DELETE", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}")
@@ -359,10 +363,14 @@ class Teams:
         body = {"folderHierarchyVersion": version, **dict.fromkeys(CSA_Q, True), **extra, "actions": actions}
         return self.csa("POST", "v1/teams/users/me/conversationFolders", body)
 
+    def teams(self) -> list[dict]:
+        """The user's teams as the team list has them, each with its `channels`."""
+        return self.csa("GET", "v2/teams/users/me?isPrefetch=false&enableMembershipSummary=true").get("teams", [])
+
     def channels(self) -> dict[str, dict]:
-        d = self.csa("GET", "v2/teams/users/me?isPrefetch=false&enableMembershipSummary=true")
+        """Each channel of the user's teams by its id; a shared channel under the last team that lists it."""
         out = {}
-        for t in d.get("teams", []):
+        for t in self.teams():
             for c in t.get("channels", []):
                 out[c["id"]] = {
                     "team": t["id"],
