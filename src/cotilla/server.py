@@ -165,10 +165,10 @@ async def _approve(ctx: "Context", question: str, preview: dict, confirm: str | 
     return confirm
 
 
-def _upload_dir(images: list[str], what: str = "images") -> Path | None:
-    """The folder MCP files must come from, COTILLA_UPLOAD_DIR; without it, files are refused."""
+def _upload_dir(images: list[str]) -> Path | None:
+    """The folder MCP images must come from, COTILLA_UPLOAD_DIR; without it, images are refused."""
     if images and config.UPLOAD_DIR is None:
-        raise CotillaError(f"{what} over MCP are off: set COTILLA_UPLOAD_DIR to the folder they may come from")
+        raise CotillaError("images over MCP are off: set COTILLA_UPLOAD_DIR to the folder they may come from")
     return config.UPLOAD_DIR
 
 
@@ -537,13 +537,13 @@ def _add_call(server: "MCPServer") -> None:
         confirm: str | None = None,
     ) -> dict:
         """Ring the other person of a one-on-one chat as the user, through Teams web in a browser, and
-        once they answer play audio, a PCM WAV file from the folder COTILLA_UPLOAD_DIR names, then hang
-        up. Without audio the call stays silent for at most talk seconds. It rings for at most ring
+        once they answer play audio, a PCM WAV file (from the folder COTILLA_UPLOAD_DIR names, when it is
+        set), then hang up. Without audio the call stays silent for at most talk seconds. It rings for at most ring
         seconds (5-60). Their phone rings: a dry run unless yes is true; pass the preview's `confirm`
         back with yes once the user agrees. The result's `phase` is answered, not-answered or
         call-window-not-seen; answered means Teams showed the call as connected, not that anyone listened.
         Needs `cotilla call-login` once."""
-        root = _upload_dir([audio] if audio else [], "audio files")
+        root = config.UPLOAD_DIR
         r = await _off_loop(op_call, chat, audio, ring, talk, False, upload_dir=root)
         if not yes:
             return r

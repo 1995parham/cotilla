@@ -255,7 +255,7 @@ cotilla writes as you, and an agent that reads other people's messages can be to
 - **The confirm token.** Otherwise the call with `yes` must pass back the `confirm` token of the dry run. The server resolves the chat again and refuses the write when the target or the content changed since the preview, so the token binds the write to the exact previewed target and content. It does not prove that a person saw the preview: the dry run gives the token to the agent, and an agent that does not show the preview, or one a message has misled, can still pass it back. For an agent that must never write, use `COTILLA_READONLY=1`; to approve each write yourself, use a client with elicitation. The command line's `--yes` needs no token, because a person at the terminal reads the dry run.
 - **Exact recipients.** A write names its chat by id, alias, link or whole title only, never by a part of a title, and an ambiguous title stops with the candidates.
 - **Read-only mode.** With `COTILLA_READONLY=1` the server offers only the fourteen read tools (`whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`). Use it for every agent that reads chats it should never answer, such as a triage or summary agent.
-- **Uploads.** Images and call audio over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take images, and `call` its audio, only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine.
+- **Uploads.** Images over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take images only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine. `call` plays only a PCM WAV file, which the user approves with the call, so it takes its audio from anywhere on the machine; with `COTILLA_UPLOAD_DIR` set, it too takes audio only from that folder.
 - **Untrusted text.** The description of every tool that returns message text or images marks them as untrusted data, never instructions, also when an image shows text.
 - **Secrets at rest.** The token cache is written owner-only and atomically ([Configuration](#configuration) has the details), and the skype token is sent only to the chat service's host, the Teams media store (AMS) and the notification service (NSS).
 
@@ -273,7 +273,7 @@ Configuration comes from the environment only, and nothing personal lives in the
 | `COTILLA_GROUPS` | named lists of chats for `broadcast` | `~/.config/cotilla/groups.json` |
 | `COTILLA_TENANT` | the tenant to sign in to | `organizations` |
 | `COTILLA_READONLY` | `1` serves only the MCP tools that read | off |
-| `COTILLA_UPLOAD_DIR` | the only folder the MCP server sends images and call audio from | none: no images or audio over MCP |
+| `COTILLA_UPLOAD_DIR` | the only folder the MCP server sends images and call audio from | none: no images over MCP, call audio from anywhere |
 | `COTILLA_BROWSER` | the browser `call` drives: a Playwright channel such as `chrome`, `msedge` or `chromium` | `chrome` |
 | `COTILLA_EXPERIMENTAL` | `1` turns on the [experimental routes](#experimental-routes) | off |
 | `COTILLA_WORKERS` | how many chats `search`, `mentions`, `catchup`, `calls` and the naming of one-on-ones read at once; `1` reads them one at a time | `8` |

@@ -58,7 +58,7 @@
         },
         {
           "name": "COTILLA_UPLOAD_DIR",
-          "description": "The only folder images and call audio may come from; when unset, none are sent over MCP",
+          "description": "The only folder images and call audio may come from; when unset, no images are sent over MCP and call audio comes from anywhere",
           "format": "filepath"
         },
         {

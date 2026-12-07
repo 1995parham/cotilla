@@ -230,10 +230,20 @@ def test_mcp_call_needs_the_token(rings):
 
 
 @pytest.mark.usefixtures("chats")
-def test_mcp_audio_needs_the_upload_folder(rings):
-    result = mcp_call("call", {"chat": DM, "audio": "a.wav"})
+def test_mcp_audio_needs_no_upload_folder(rings, tmp_path):
+    wav(tmp_path / "a.wav")
+    result = mcp_call("call", {"chat": DM, "audio": str(tmp_path / "a.wav")})
+    assert not result.is_error, text(result)
+    assert rings == []
+
+
+@pytest.mark.usefixtures("chats")
+def test_mcp_audio_stays_in_the_upload_folder(rings, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "UPLOAD_DIR", tmp_path / "uploads")
+    (tmp_path / "uploads").mkdir()
+    wav(tmp_path / "a.wav")
+    result = mcp_call("call", {"chat": DM, "audio": str(tmp_path / "a.wav")})
     assert result.is_error
-    assert "audio files over MCP are off" in text(result)
     assert rings == []
 
 
