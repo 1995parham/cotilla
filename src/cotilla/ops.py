@@ -1115,6 +1115,61 @@ def op_open_chat(user: str, yes: bool = False, confirm: str | None = None) -> di
     return {"dryRun": False, "user": mri, "id": Teams().create_chat(mri)}
 
 
+RING_SECONDS = (5, 60)  # the shortest and longest a call rings before it gives up
+TALK_SECONDS = (5, 600)  # the same for how long a call without audio stays open once answered
+
+
+def op_call(
+    chat: str,
+    audio: str | None = None,
+    ring: int = 30,
+    talk: int = 60,
+    yes: bool = False,
+    confirm: str | None = None,
+    upload_dir: Path | None = None,
+    headless: bool = True,
+) -> dict:
+    """Ring the other person of a one-on-one through Teams web, and play a WAV file once they answer.
+
+    The phone of that person rings as a call from the user: a dry run unless yes; see op_send. The
+    `confirm` token covers the chat, the audio file's print and the times.
+    """
+    from cotilla import call  # noqa: PLC0415 - its browser is an optional dependency
+
+    lo, hi = RING_SECONDS
+    if not lo <= ring <= hi:
+        raise CotillaError(f"ring is {ring} s; it must be from {lo} to {hi} s")
+    lo, hi = TALK_SECONDS
+    if not lo <= talk <= hi:
+        raise CotillaError(f"talk is {talk} s; it must be from {lo} to {hi} s")
+    t = Teams()
+    x = target_of(t, chat)
+    if x["kind"] != "oneOnOne":
+        raise CotillaError(f"{_named(x)} is a {x['kind']} conversation; a call rings only a one-on-one")
+    info = call.audio_info(audio, upload_dir) if audio else None
+    out = {"chat": x["id"], "title": x["title"], "audio": info, "ring": ring, "talk": None if info else talk}
+    token = confirm_token("call", x["id"], info["print"] if info else None, ring, talk)
+    if not yes:
+        return {"dryRun": True, **out, "confirm": token}
+    check_confirm(confirm, token)
+    me = t.sk.get("me")
+    if not me:
+        raise CotillaError("the login names no account: run `cotilla login`")
+    result = call.ring(x["id"], x["title"], me, info["file"] if info else None, ring, talk, headless=headless)
+    return {"dryRun": False, **out, **result}
+
+
+def op_call_login() -> dict:
+    """Sign in to Teams web once in cotilla's browser profile, as the account of cotilla's own login."""
+    from cotilla import call  # noqa: PLC0415 - its browser is an optional dependency
+
+    return call.browser_login(Teams().sk.get("me"))
+
+
+def _named(x: dict) -> str:
+    return f"{x['title']} ({x['id']})" if x.get("title") else x["id"]
+
+
 def op_picture(
     chat: str, file: str, yes: bool = False, confirm: str | None = None, upload_dir: Path | None = None
 ) -> dict:

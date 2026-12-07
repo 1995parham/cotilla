@@ -58,8 +58,13 @@
         },
         {
           "name": "COTILLA_UPLOAD_DIR",
-          "description": "The only folder images may be sent from; when unset, no images are sent over MCP",
+          "description": "The only folder images and call audio may come from; when unset, none are sent over MCP",
           "format": "filepath"
+        },
+        {
+          "name": "COTILLA_BROWSER",
+          "description": "The browser `call` drives, a Playwright channel such as chrome, msedge or chromium",
+          "default": "chrome"
         },
         {
           "name": "COTILLA_EXPERIMENTAL",

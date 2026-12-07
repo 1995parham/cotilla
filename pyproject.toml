@@ -37,6 +37,11 @@ Repository = "https://github.com/1995parham/cotilla"
 Issues = "https://github.com/1995parham/cotilla/issues"
 Changelog = "https://github.com/1995parham/cotilla/blob/main/CHANGELOG.md"
 
+[project.optional-dependencies]
+call = [
+    "playwright>=1.65",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"

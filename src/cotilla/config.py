@@ -7,10 +7,12 @@
     COTILLA_GROUPS   JSON map of group names to lists of chats, for broadcast (default ~/.config/cotilla/groups.json)
     COTILLA_TENANT   tenant id or domain to sign in to (default "organizations")
     COTILLA_READONLY  1 serves only the MCP tools that read (default: all tools)
-    COTILLA_UPLOAD_DIR  the folder the MCP server may send images from (default: none, so no images
-                     over MCP); the command line takes images from anywhere
+    COTILLA_UPLOAD_DIR  the folder the MCP server may send images and call audio from (default:
+                     none, so none over MCP); the command line takes them from anywhere
     COTILLA_WORKERS  how many chats a command that reads many (search, mentions, catchup, calls)
                      reads at once (default 8; 1 reads them one at a time)
+    COTILLA_BROWSER  the browser `call` drives: a Playwright channel such as chrome, msedge or
+                     chromium (default chrome, the installed Google Chrome)
     COTILLA_EXPERIMENTAL  1 turns on the chat-service routes nobody has checked against a live
                      account yet: getting, editing and deleting one message, the activity feed,
                      and reading up to a message or marking a chat unread (default: off)
@@ -57,6 +59,7 @@ def workers_from(value: str | None) -> int:
 
 
 WORKERS = workers_from(os.environ.get("COTILLA_WORKERS"))
+BROWSER = os.environ.get("COTILLA_BROWSER", "").strip() or "chrome"
 UPLOAD_DIR = Path(os.environ["COTILLA_UPLOAD_DIR"]).expanduser() if os.environ.get("COTILLA_UPLOAD_DIR") else None
 
 
@@ -68,6 +71,11 @@ def login_name(token: Path, profile: str = "") -> str:
 def skype_path(token: Path, profile: str = "") -> Path:
     """The skype token cache of one login."""
     return STATE / f"skype-{login_name(token, profile)}.json"
+
+
+def browser_path() -> Path:
+    """The browser profile of the current login, which keeps the Teams web sign-in that `call` uses."""
+    return STATE / f"browser-{login_name(TOKEN, PROFILE)}"
 
 
 def names_path() -> Path:

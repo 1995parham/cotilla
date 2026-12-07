@@ -22,6 +22,8 @@ from cotilla.ops import (
     NOTIFY,
     op_alias,
     op_broadcast,
+    op_call,
+    op_call_login,
     op_calls,
     op_catchup,
     op_channels,
@@ -343,6 +345,36 @@ def _leave(args: argparse.Namespace) -> None:
         print_lines([f"left {x}" for x in lines])
 
 
+def _call_login(_args: argparse.Namespace) -> None:
+    print("sign in to Teams in the browser window; it closes once Teams has loaded")
+    r = op_call_login()
+    print(f"Teams web is signed in as {r['me']} ({r['profile']})")
+
+
+def call_lines(r: dict) -> list[str]:
+    """What `call` would do or did, one fact a line."""
+    audio = r.get("audio")
+    then = (
+        f"play {audio['file']} ({audio['seconds']} s) and hang up"
+        if audio
+        else f"stay silent for at most {r['talk']} s and hang up"
+    )
+    lines = [f"ring {named(r, 'chat')} for at most {r['ring']} s", f"once answered, {then}"]
+    if not r["dryRun"]:
+        lines.append(f"result: {r['phase']}" + (f" after {r['rang']} s" if r.get("rang") is not None else ""))
+    return lines
+
+
+def _call(args: argparse.Namespace) -> None:
+    r = op_call(args.chat, args.audio, args.ring, args.talk, args.yes, headless=not args.show)
+    if args.json:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+    elif r["dryRun"]:
+        print_lines(["DRY RUN — would call as you:", *(f"  {x}" for x in call_lines(r)), "", "re-run with --yes"])
+    else:
+        print_lines(call_lines(r))
+
+
 def _alias(args: argparse.Namespace) -> None:
     for k, v in sorted(op_alias(tuple(args.set) if args.set else None, args.unset).items()):
         print(f"{k:24} {v}")
@@ -378,6 +410,8 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "notify": _notify,
     "show-channel": _show_channel,
     "leave": _leave,
+    "call-login": _call_login,
+    "call": _call,
     "alias": _alias,
 }
 
@@ -519,6 +553,15 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("leave", help="leave a group chat, or the team of a channel (dry run without --yes)")
     s.add_argument("--chat", action="append", required=True)
+    s.add_argument("--yes", action="store_true")
+    sub.add_parser("call-login", help="sign in to Teams web once in cotilla's browser, for call")
+    s = sub.add_parser("call", help="ring a person in a one-on-one, and play a WAV file (dry run without --yes)")
+    s.add_argument("--chat", required=True)
+    s.add_argument("--audio", help="a PCM WAV file to play once the call is answered")
+    s.add_argument("--ring", type=int, default=30, help="seconds to ring before giving up (5-60, default 30)")
+    s.add_argument("--talk", type=int, default=60, help="seconds an answered call without audio stays open (5-600)")
+    s.add_argument("--show", action="store_true", help="show the browser window")
+    s.add_argument("--json", action="store_true")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("alias", help="name a conversation once")
     s.add_argument("--set", nargs=2, metavar=("NAME", "CONV_ID"))

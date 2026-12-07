@@ -133,6 +133,7 @@ TOOL_CALLS = {
     "notify": ({"chats": ["x"], "level": "off"}, (["x"], "off")),
     "show_channel": ({"chats": ["x"]}, (["x"], False)),
     "leave": ({"chats": ["x"]}, (["x"], False)),
+    "call": ({"chat": "x", "ring": 20}, ("x", None, 20, 60, False, UPLOADS)),
 }
 # what each operation returns, in the shape its tool declares
 RETURNS = {
@@ -157,6 +158,7 @@ RETURNS = {
             "groups",
             "show_channel",
             "leave",
+            "call",
         )
     },
 }

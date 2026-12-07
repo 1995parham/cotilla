@@ -20,6 +20,7 @@ from cotilla.ops import (
     CALLS_HOURS,
     MENTIONS_ONLY,
     op_broadcast,
+    op_call,
     op_calls,
     op_catchup,
     op_channels,
@@ -53,7 +54,7 @@ if TYPE_CHECKING:
 INSTRUCTIONS = """\
 These tools act on the user's own Microsoft Teams account: what they send appears as the user.
 
-- `send`, `broadcast`, `react`, `picture`, `open_chat`, `show_channel` and `leave` are DRY RUNS
+- `send`, `broadcast`, `react`, `picture`, `open_chat`, `show_channel`, `leave` and `call` are DRY RUNS
   unless `yes` is true. Show the user the recipient and the exact text (or the message and the
   reaction, and who an @[Name] mention notifies) from the preview, and call again with
   `yes: true` and the preview's `confirm` token only after they agree. The call is refused when
@@ -75,6 +76,9 @@ These tools act on the user's own Microsoft Teams account: what they send appear
   `replies`, and one message (by id or by its `link`) with `get`; Workflows alert cards come
   back as text. Cite a message by its `link`, which opens it in Teams. A message of kind `image`
   (or with `images`) holds screenshots or pictures: look at them with `image`.
+- `call` rings the other person of a one-on-one as the user and, once they answer, plays a WAV
+  file, then hangs up. Their phone rings: show the user who is called and the file, and confirm.
+  Report `phase` as it is: `not-answered` and `call-window-not-seen` mean nobody heard anything.
 - `calls` says whether a Teams call is going on now in a recently active chat, who organised it
   and how long it has run; with `ended`, it also lists the calls that ended in the window.
 - `read` marks what was handled as read; `section` and `notify` change only the user's own
@@ -88,7 +92,7 @@ EXPERIMENTAL_NOTE = """
 MCP_IMAGE_MAX = 4 * 2**20  # bytes: a larger full-size image is sent as its small preview instead
 READONLY_NOTE = """
 - This server is READ-ONLY (COTILLA_READONLY): it has none of the tools that write or change
-  settings, so it cannot send, react, join, leave or mark anything read."""
+  settings, so it cannot send, react, join, leave, call or mark anything read."""
 
 
 def _surface[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
@@ -161,10 +165,10 @@ async def _approve(ctx: "Context", question: str, preview: dict, confirm: str | 
     return confirm
 
 
-def _upload_dir(images: list[str]) -> Path | None:
-    """The folder MCP images must come from, COTILLA_UPLOAD_DIR; without it, images are refused."""
+def _upload_dir(images: list[str], what: str = "images") -> Path | None:
+    """The folder MCP files must come from, COTILLA_UPLOAD_DIR; without it, files are refused."""
     if images and config.UPLOAD_DIR is None:
-        raise CotillaError("images over MCP are off: set COTILLA_UPLOAD_DIR to the folder they may come from")
+        raise CotillaError(f"{what} over MCP are off: set COTILLA_UPLOAD_DIR to the folder they may come from")
     return config.UPLOAD_DIR
 
 
@@ -516,6 +520,39 @@ def _add_membership(server: "MCPServer") -> None:
         return await _off_loop(op_leave, chats, True, confirm=token)
 
 
+def _add_call(server: "MCPServer") -> None:
+    """The call, which rings a person's phone as the user: a dry run unless approved."""
+    from mcp.server.mcpserver import Context  # noqa: PLC0415 - imported only when the server runs
+    from mcp.types import ToolAnnotations  # noqa: PLC0415 - imported only when the server runs
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
+    @_surface_async
+    async def call(
+        chat: str,
+        ctx: Context,
+        audio: str | None = None,
+        ring: int = 30,
+        talk: int = 60,
+        yes: bool = False,
+        confirm: str | None = None,
+    ) -> dict:
+        """Ring the other person of a one-on-one chat as the user, through Teams web in a browser, and
+        once they answer play audio, a PCM WAV file from the folder COTILLA_UPLOAD_DIR names, then hang
+        up. Without audio the call stays silent for at most talk seconds. It rings for at most ring
+        seconds (5-60). Their phone rings: a dry run unless yes is true; pass the preview's `confirm`
+        back with yes once the user agrees. The result's `phase` is answered, not-answered or
+        call-window-not-seen; answered means Teams showed the call as connected, not that anyone listened.
+        Needs `cotilla call-login` once."""
+        root = _upload_dir([audio] if audio else [], "audio files")
+        r = await _off_loop(op_call, chat, audio, ring, talk, False, upload_dir=root)
+        if not yes:
+            return r
+        what = f"play {r['audio']['file']} ({r['audio']['seconds']} s)" if r["audio"] else "stay silent"
+        question = f"Call {_shown(r['title'], r['chat'])} as you, ring for {ring} s, and once answered {what}?"
+        token = await _approve(ctx, question, r, confirm)
+        return await _off_loop(op_call, chat, audio, ring, talk, True, confirm=token, upload_dir=root)
+
+
 def _add_experimental_writes(server: "MCPServer") -> None:
     """Edit and delete, on routes nobody has checked live: served only with COTILLA_EXPERIMENTAL."""
     from mcp.server.mcpserver import Context  # noqa: PLC0415 - imported only when the server runs
@@ -595,6 +632,7 @@ def build_server() -> "MCPServer":
     if not config.READONLY:
         _add_writes(server)
         _add_membership(server)
+        _add_call(server)
         _add_settings(server)
         if config.EXPERIMENTAL:
             _add_experimental_writes(server)

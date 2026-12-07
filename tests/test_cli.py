@@ -39,6 +39,8 @@ MINIMAL = {
     "notify": ["--chat", "x", "--level", "off"],
     "show-channel": ["--chat", "x"],
     "leave": ["--chat", "x"],
+    "call-login": [],
+    "call": ["--chat", "x"],
     "alias": [],
     "image": ["--chat", "x", "--message", "1"],
     "groups": [],
@@ -73,7 +75,7 @@ def test_every_command_parses(cmd):
     assert args.cmd == cmd
 
 
-@pytest.mark.parametrize("cmd", ["send", "broadcast", "react", "picture", "edit", "delete"])
+@pytest.mark.parametrize("cmd", ["send", "broadcast", "react", "picture", "edit", "delete", "call"])
 def test_writes_to_people_are_dry_runs_by_default(cmd):
     args = cli.build_parser().parse_args([cmd, *MINIMAL[cmd]])
     assert args.yes is False
@@ -123,6 +125,7 @@ def test_mcp_tools():
         "react",
         "open_chat",
         "picture",
+        "call",
     }
     send = next(t for t in tools if t.name == "send")
     assert send.input_schema["properties"]["yes"]["default"] is False
@@ -150,6 +153,8 @@ def test_mcp_tool_annotations():
     assert annotations("leave").destructive_hint is True
     assert annotations("react").open_world_hint is True
     assert annotations("picture").open_world_hint is True
+    assert annotations("call").read_only_hint is False
+    assert annotations("call").open_world_hint is True
 
 
 def test_react_defaults_to_like():
