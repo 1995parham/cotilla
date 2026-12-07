@@ -30,7 +30,8 @@ jobs:
                   python-version: "3.14"
 
             - name: Install dependencies
-              run: uv sync --locked
+              # ty needs Playwright, which only the optional call extra installs.
+              run: uv sync --locked --extra call
 
             - name: Run ruff (lint)
               run: uv run ruff check --output-format=github .

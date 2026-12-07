@@ -4,9 +4,9 @@
 default:
     @just --list
 
-# Install the package and the dev group from the lock.
+# Install the package, the call extra and the dev group from the lock.
 sync:
-    uv sync --locked
+    uv sync --locked --extra call
 
 # Format the code.
 fmt:
