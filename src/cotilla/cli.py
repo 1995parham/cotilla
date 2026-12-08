@@ -16,12 +16,14 @@ from cotilla.auth import login
 from cotilla.errors import CotillaError
 from cotilla.ops import (
     ACTIVITIES,
+    CALENDAR_DAYS,
     CALLS_CHATS,
     CALLS_HOURS,
     MENTIONS_ONLY,
     NOTIFY,
     op_alias,
     op_broadcast,
+    op_calendar,
     op_call,
     op_call_login,
     op_calls,
@@ -219,6 +221,22 @@ def _calls(args: argparse.Namespace) -> None:
     emit(op_calls(args.hours, args.chats, args.ended), args.json, print_calls)
 
 
+def print_calendar(found: dict) -> None:
+    for e in found["events"]:
+        marks = ("cancelled" if e["cancelled"] else "", e["response"] or "", e["showAs"] or "")
+        state = ", ".join(x for x in marks if x)
+        who = f"  by {e['organizer']}" if e["organizer"] else ""
+        print(f"{when(e['start'])} to {when(e['end'])}  {e['subject']}  [{state}]{who}")
+        if e["joinUrl"]:
+            print(f"    {e['joinUrl']}")
+    if not found["events"]:
+        print("no events")
+
+
+def _calendar(args: argparse.Namespace) -> None:
+    emit(op_calendar(args.day, args.days), args.json, print_calendar)
+
+
 def _sections(args: argparse.Namespace) -> None:
     emit(
         op_sections(args.name, args.chats),
@@ -395,6 +413,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "search": _search,
     "mentions": _mentions,
     "calls": _calls,
+    "calendar": _calendar,
     "sections": _sections,
     "channels": _channels,
     "groups": _groups,
@@ -489,6 +508,9 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--hours", type=float, default=CALLS_HOURS, help="look at the chats active in this many hours")
     s.add_argument("--chats", type=int, default=CALLS_CHATS, help="how many recent conversations to scan")
     s.add_argument("--ended", action="store_true", help="also list the calls that ended in the window")
+    s = reads("calendar", "your Teams calendar: the meetings of today, or of other days")
+    s.add_argument("--day", help="the first day, as YYYY-MM-DD in local time (default: today)")
+    s.add_argument("--days", type=int, default=CALENDAR_DAYS, help="how many days from it (default 1)")
     s = reads("sections", "sidebar sections")
     s.add_argument("--name", help="section name substring")
     s.add_argument("--chats", action="store_true", help="list the conversations in each")

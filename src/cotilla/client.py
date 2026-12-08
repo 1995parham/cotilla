@@ -13,7 +13,7 @@ from urllib.parse import quote, unquote, urlsplit
 import requests
 
 from cotilla import config
-from cotilla.auth import CSA_SCOPE, UIS_SCOPE, skype, token
+from cotilla.auth import CSA_SCOPE, SKYPE_SCOPE, UIS_SCOPE, skype, token
 from cotilla.errors import CotillaError, network
 from cotilla.text import AMS_HOSTS, before, instant
 
@@ -380,6 +380,26 @@ class Teams:
                     "member": bool(c.get("isMember")),
                 }
         return out
+
+    # the middle tier: the calendar
+
+    def calendar(self, start: str, end: str) -> list[dict]:
+        """The user's calendar events that overlap [start, end), two UTC times, as the Teams calendar lists them.
+
+        The Teams middle tier answers with the Outlook calendar of the account, each occurrence of a
+        series as its own event, on the same Bearer token that authsvc takes.
+        """
+        url = f"https://teams.microsoft.com/api/mt/{self.region}/beta/me/calendarEvents"
+        h = {"Authorization": f"Bearer {token(SKYPE_SCOPE)['access_token']}"}
+        with network("GET", url):
+            r = self._send("GET", url, self.plain, params={"StartDate": start, "EndDate": end}, headers=h)
+        if r.status_code >= 300:
+            raise CotillaError(f"calendar GET -> HTTP {r.status_code} {r.text[:300]}")
+        try:
+            value = r.json().get("value") if r.content else []
+        except ValueError as e:
+            raise CotillaError("calendar GET gave no JSON") from e
+        return [ev for ev in value or [] if isinstance(ev, dict)]
 
     # NSS: channel notifications
 

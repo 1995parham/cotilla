@@ -7,7 +7,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -657,6 +657,49 @@ def op_calls(hours: float = CALLS_HOURS, chats: int = CALLS_CHATS, ended: bool =
         "ended": sorted(done, key=lambda c: c["endedAt"] or "", reverse=True) if ended else [],
         "skipped": skipped,
     }
+
+
+CALENDAR_DAYS = 1  # calendar lists this many days unless asked for more
+SERIES = frozenset({"Occurrence", "Exception"})  # the eventTypes of one occurrence of a series
+
+
+def calendar_row(ev: dict) -> dict:
+    """One event of the Teams calendar as cotilla returns it: times in UTC, a Teams join link if any."""
+    return {
+        "subject": ev.get("subject") or "",
+        "start": stamp(ev.get("startTime")),
+        "end": stamp(ev.get("endTime")),
+        "organizer": ev.get("organizerName") or ev.get("organizerAddress"),
+        "response": ev.get("myResponseType"),
+        "showAs": ev.get("showAs"),
+        "cancelled": bool(ev.get("isCancelled")),
+        "recurring": ev.get("eventType") in SERIES,
+        "online": bool(ev.get("isOnlineMeeting")),
+        "joinUrl": ev.get("skypeTeamsMeetingUrl") or None,
+        "location": ev.get("location") or None,
+    }
+
+
+def local_midnight(day: date) -> datetime:
+    """The start of `day` in the local time zone."""
+    return datetime(day.year, day.month, day.day).astimezone()
+
+
+def op_calendar(day: str | None = None, days: int = CALENDAR_DAYS) -> dict:
+    """The user's Teams calendar for `days` days from the local start of `day` (YYYY-MM-DD, default today).
+
+    {"from", "to", "events"}: the window in UTC, and each event that overlaps it, by start time, as
+    `calendar_row` makes it. A cancelled meeting stays in the list with `cancelled` true.
+    """
+    if days < 1:
+        raise CotillaError("days must be at least 1")
+    try:
+        first = datetime.fromisoformat(day).date() if day else datetime.now().astimezone().date()
+    except ValueError as e:
+        raise CotillaError(f"day must be a date such as 2026-12-08, not {day!r}") from e
+    start, end = local_midnight(first), local_midnight(first + timedelta(days=days))
+    events = [calendar_row(ev) for ev in Teams().calendar(utc(start), utc(end))]
+    return {"from": utc(start), "to": utc(end), "events": sorted(events, key=lambda e: e["start"] or "")}
 
 
 FEED = "48:notifications"  # the activity feed: one item per mention, reply or reaction

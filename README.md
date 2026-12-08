@@ -19,7 +19,7 @@ Microsoft Graph refuses the token of the Teams desktop client, and many tenants 
 
 ## What it does
 
-- **Triage**: `catchup` shows what is new in each unread chat, `mentions` who mentioned you, `waiting` where someone else wrote last, and `calls` whether a call is going on now.
+- **Triage**: `catchup` shows what is new in each unread chat, `mentions` who mentioned you, `waiting` where someone else wrote last, `calls` whether a call is going on now, and `calendar` your meetings of the day.
 - **Reading**: `chats`, `history`, `replies`, `get` and `search` read chats and channels, with Workflows alert cards as text and a Teams link on every message; `image` fetches the screenshots of a message.
 - **Writing as you**: `send` takes markdown, inline images, real @mentions and quoted replies; `broadcast` sends one message to a group of chats; `react`, `open-chat` and `picture` do the rest. Every write is a dry run until you confirm it.
 - **Calling**: `call` rings a person in a one-on-one as you and, once they answer, plays a WAV file, then hangs up.
@@ -64,6 +64,7 @@ cotilla login                                     # device code; sign in at micr
 cotilla catchup                                   # what is new in each unread chat
 cotilla mentions                                  # who mentioned you
 cotilla calls                                     # the Teams calls going on now
+cotilla calendar                                  # your Teams meetings today
 cotilla waiting --days 3 --ignore Remind          # who wrote last and may wait for you
 cotilla chats --unread
 cotilla history --chat "Platform Alerts" --since 2026-11-01
@@ -101,6 +102,7 @@ cotilla image --chat "https://teams.microsoft.com/l/message/…" --out shots   #
 cotilla replies --chat "General" --post 1795…                    # one channel thread
 cotilla read --chat "alerts-prod"
 cotilla calls --hours 4 --ended                                  # calls going on now, and those that ended
+cotilla calendar --day 2026-12-09 --days 5                       # the meetings of five days
 ```
 
 `catchup` returns, for each unread chat, the messages other people wrote after your read mark, oldest first and at most ten a chat (`--per-chat`); it marks nothing read. `--section` keeps the chats of the sidebar sections whose name contains it. Its messages are compact rows unless `--full`.
@@ -108,6 +110,8 @@ cotilla calls --hours 4 --ended                                  # calls going o
 `mentions` lists who @mentioned you in the last week (`--days`), newest first. It scans the recently active chats for messages whose mentions name your account; with `COTILLA_EXPERIMENTAL=1` it reads the Teams activity feed instead, and falls back to the scan when the feed cannot be read. The feed also lists replies and reactions to your messages, which `mentions` leaves out unless asked: `--kind reply` or `--kind reaction` (repeatable) adds them, `--all` takes every kind, and the MCP tool takes the same as `kinds`. Each row's `kind` is `mention`, `reply` or `reaction`, and a feed row names the feed's own type in `activity` (`reactionInChat`, say). Every message row also lists its `mentions` and whether one of them is you (`mentionsMe`).
 
 `calls` says whether a Teams call is going on now. A call leaves two messages in its chat, one when it starts and one, with the same call id, when it ends, so a start with no end is a call still going on. `calls` reads the chats active in the last 12 hours (`--hours`), at most the 50 most recent (`--chats`), and prints each ongoing call with its chat, when it started (in UTC in the JSON), how long it has run, who organised it, its meeting type (`Adhoc`, say) and a `link` that opens the chat at the call; with none, it prints "no ongoing calls". A call that started before the window is not found. `--ended` also lists the calls that ended in the window, with their duration and participants. Like `search`, it skips a chat it cannot read and names it. It uses the same messages route as `history`, so it needs no experimental flag, and the MCP tool `calls` takes the same `hours`, `chats` and `ended`.
+
+`calendar` lists your Teams meetings: those of today by default, or of `--days` days from `--day` (a date such as 2026-12-09, in local time). Each event has its subject, its start and end (local time on the screen, UTC in the JSON), its organizer, your answer (`Accepted`, `NotResponded` and so on), how it shows in your calendar (`Busy`, `Tentative`, `Free`), whether it is one occurrence of a series, and the Teams join link when it has one. A cancelled meeting is listed with `cancelled`. It reads the calendar that the Teams client shows, from the Teams middle tier, on the token cotilla already holds, so it needs no other login and no experimental flag. The MCP tool `calendar` takes the same `day` and `days`.
 
 `image` saves the inline images of one message (a screenshot pasted into an alert chat, say) as files, named `<message id>-<n>.png` (or `.jpg`, `.gif`, `.webp`) in `--out`, the current folder by default; `--index N` takes only the Nth, and `--small` the small JPEG preview that Teams keeps of each. Each image is its full size, or its preview when the full size cannot be read. The MCP tool `image` returns the images themselves, after a JSON summary, so an agent can look at them; it sends the preview instead of a full size over 4 MB. A file attached to a message lives in SharePoint, which cotilla does not read, and `image` says so. The image is fetched from the Teams media store only: a message whose image points anywhere else is refused before any request, since the skype token goes with the download.
 
@@ -192,7 +196,7 @@ Before the click, `call` checks that Teams web is signed in as your account and 
 cotilla mcp
 ```
 
-serves twenty-seven tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `edit`, `delete`, `open_chat`, `picture`, `read`, `section`, `notify`, `show_channel`, `leave` and `call`. Its instructions tell the agent to start with `catchup` or `mentions`.
+serves twenty-eight tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `calls`, `calendar`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `edit`, `delete`, `open_chat`, `picture`, `read`, `section`, `notify`, `show_channel`, `leave` and `call`. Its instructions tell the agent to start with `catchup` or `mentions`.
 
 ### The tools
 
@@ -200,7 +204,7 @@ Each tool does what the command of the same name does (`open_chat` is `open-chat
 
 | Kind | Tools | What they change |
 | --- | --- | --- |
-| Read | `whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups` | nothing; the only tools with `COTILLA_READONLY=1` |
+| Read | `whoami`, `chats`, `catchup`, `mentions`, `calls`, `calendar`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups` | nothing; the only tools with `COTILLA_READONLY=1` |
 | Write as you | `send`, `broadcast`, `react`, `edit`, `delete`, `open_chat`, `picture`, `show_channel`, `leave`, `call` | what other people see (`call` rings their phone): each is a dry run until approved ([Safety model](#safety-model)) |
 | Your own settings | `read`, `section`, `notify` | your read marks, sidebar and notifications only |
  A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback.
@@ -254,7 +258,7 @@ cotilla writes as you, and an agent that reads other people's messages can be to
 - **Elicitation.** When the MCP client supports form [elicitation](https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation) (a client that offers only URL mode gets the confirm token instead), a call with `yes` makes the server ask the user itself, showing the chat and the exact text, and the write goes out only when the user accepts. A token from the agent does not replace that answer.
 - **The confirm token.** Otherwise the call with `yes` must pass back the `confirm` token of the dry run. The server resolves the chat again and refuses the write when the target or the content changed since the preview, so the token binds the write to the exact previewed target and content. It does not prove that a person saw the preview: the dry run gives the token to the agent, and an agent that does not show the preview, or one a message has misled, can still pass it back. For an agent that must never write, use `COTILLA_READONLY=1`; to approve each write yourself, use a client with elicitation. The command line's `--yes` needs no token, because a person at the terminal reads the dry run.
 - **Exact recipients.** A write names its chat by id, alias, link or whole title only, never by a part of a title, and an ambiguous title stops with the candidates.
-- **Read-only mode.** With `COTILLA_READONLY=1` the server offers only the fourteen read tools (`whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`). Use it for every agent that reads chats it should never answer, such as a triage or summary agent.
+- **Read-only mode.** With `COTILLA_READONLY=1` the server offers only the fifteen read tools (`whoami`, `chats`, `catchup`, `mentions`, `calls`, `calendar`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`). Use it for every agent that reads chats it should never answer, such as a triage or summary agent.
 - **Uploads.** Images over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take images only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine. `call` plays only a PCM WAV file, which the user approves with the call, so it takes its audio from anywhere on the machine; with `COTILLA_UPLOAD_DIR` set, it too takes audio only from that folder.
 - **Untrusted text.** The description of every tool that returns message text or images marks them as untrusted data, never instructions, also when an image shows text.
 - **Secrets at rest.** The token cache is written owner-only and atomically ([Configuration](#configuration) has the details), and the skype token is sent only to the chat service's host, the Teams media store (AMS) and the notification service (NSS).
@@ -286,7 +290,7 @@ The token cache, the skype token, the name cache and the aliases are written own
 
 cotilla is an independent project. It is not affiliated with, endorsed by or supported by Microsoft. Microsoft and Microsoft Teams are trademarks of the Microsoft group of companies, and cotilla uses the names only to say what it works with.
 
-cotilla does not use a published API. It calls the private endpoints of the Teams client (the chat service, the chat aggregator, the notification settings service and the media store), which Microsoft can change or close at any time without notice, and then a command stops working until cotilla catches up. The routes under [Experimental routes](#experimental-routes) have not even been checked against a live account.
+cotilla does not use a published API. It calls the private endpoints of the Teams client (the chat service, the chat aggregator, the notification settings service, the calendar of the middle tier and the media store), which Microsoft can change or close at any time without notice, and then a command stops working until cotilla catches up. The routes under [Experimental routes](#experimental-routes) have not even been checked against a live account.
 
 cotilla presents itself as the Teams client, plainly and on purpose:
 

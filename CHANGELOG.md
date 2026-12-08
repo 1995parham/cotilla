@@ -11,6 +11,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `catchup`, the messages each unread chat got since its read mark, and `mentions`, who @mentioned you.
 - `call`, which rings the other person of a one-on-one through Teams web in a browser (Playwright, the optional `call` extra) and plays a WAV file once they answer; `call-login` signs the browser in once. A dry run until `--yes`, and an MCP tool approved like every write.
 - `leave`, which leaves a group or meeting chat, or the team of a channel with all its channels (Teams cannot leave one channel); a dry run until `--yes`, like every other write, and an MCP tool.
+- `calendar`, your Teams meetings of today, or of `--days` days from `--day`, with their times, organizer, your answer and the Teams join link; a command and a read-only MCP tool.
 - `calls`, the Teams calls going on now in the recently active chats (a call start with no end), with `--ended` for the calls that ended in the window, their duration and participants; a command and a read-only MCP tool.
 - `get`, one message by its id or its Teams link with the messages around it, and `replies`, one channel thread.
 - Real @mentions in `send`, `broadcast` and `edit`: `@[Full Name]` (a member cotilla knows by name) or `@[Label](<object id>)` notifies that person, and the dry run lists who a mention notifies.
