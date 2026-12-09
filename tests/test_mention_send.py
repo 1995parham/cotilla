@@ -187,7 +187,6 @@ def test_a_send_without_mentions_reads_no_roster(team):
     assert team.calls[0][4:] == ()
 
 
-@pytest.mark.usefixtures("experimental")
 def test_edit_mentions_too(team):
     team._messages[GROUP].append(said("9", ME, "Me"))
     preview = ops.op_edit("team", "9", "@[Ada Example] fixed")

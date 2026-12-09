@@ -115,10 +115,9 @@ Every message and search hit carries a `link` that opens it in Teams, and every 
 
 ### Experimental routes
 
-Some routes of the Teams client have not been checked against a live account yet, so they are off unless `COTILLA_EXPERIMENTAL=1` is set, and the MCP server offers their tools only then:
+Some routes of the Teams client have not been checked against a live account yet, so they are off unless `COTILLA_EXPERIMENTAL=1` is set:
 
 - `get` and `react` fetch one message by its id (without the flag, and when that fails, they look for it among the last 500 messages);
-- `edit` and `delete` change or remove one of your own messages, as dry runs until `--yes` (over MCP, approved like every write); they refuse a message someone else wrote;
 - `read --until <message id>` marks one chat read only up to that message, so what came after it stays unread, and `read --unread` marks chats unread again;
 - `mentions` reads the activity feed.
 
@@ -156,6 +155,8 @@ cotilla picture --chat "Team" --file logo.png                    # dry run; you 
 
 `react` takes `like`, `heart`, `laugh`, `surprised`, `sad` and `angry` (or 👍 ❤️ 😆 😮 😢 😡), and passes through any other key of the Teams client, such as `1f440_eyes`. It shows the message it would react to before `--yes`. `--image` takes PNG or JPEG files of at most 10 MB and shows them below the text, at most 800 pixels wide; a dry run reads only the start of each file and uploads nothing. `open-chat` sends no message, but the other person sees the new chat, so it is a dry run until `--yes`; it returns the id for `send`, which cannot post to a one-on-one that has never existed. `show-channel` joins a channel, which adds you to a member list that other people see, so it is a dry run until `--yes` too. `leave` leaves a group or meeting chat; a channel names its team, and you leave the whole team with all its channels, which the dry run lists, because Teams cannot leave one standard channel. A one-on-one cannot be left. A private team or chat takes you back only when someone adds you again, so `leave` is a dry run until `--yes`.
 
+`edit` replaces the text of one of your own messages, in a chat or a channel thread, and `delete` removes one; both take the message id that `history` or `replies` prints. The dry run shows the old text beside the new one, and both refuse a message someone else wrote. Everyone in the chat sees the change: Teams marks the message as edited, or keeps it in the history as deleted.
+
 ### Broadcast
 
 ```bash
@@ -191,7 +192,7 @@ Before the click, `call` checks that Teams web is signed in as your account and 
 cotilla mcp
 ```
 
-serves twenty-five tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `open_chat`, `picture`, `read`, `section`, `notify`, `show_channel`, `leave` and `call`, and with `COTILLA_EXPERIMENTAL=1` also `edit` and `delete`. Its instructions tell the agent to start with `catchup` or `mentions`.
+serves twenty-seven tools over stdio: `whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`, `send`, `broadcast`, `react`, `edit`, `delete`, `open_chat`, `picture`, `read`, `section`, `notify`, `show_channel`, `leave` and `call`. Its instructions tell the agent to start with `catchup` or `mentions`.
 
 ### The tools
 
@@ -200,9 +201,8 @@ Each tool does what the command of the same name does (`open_chat` is `open-chat
 | Kind | Tools | What they change |
 | --- | --- | --- |
 | Read | `whoami`, `chats`, `catchup`, `mentions`, `calls`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups` | nothing; the only tools with `COTILLA_READONLY=1` |
-| Write as you | `send`, `broadcast`, `react`, `open_chat`, `picture`, `show_channel`, `leave`, `call` | what other people see (`call` rings their phone): each is a dry run until approved ([Safety model](#safety-model)) |
+| Write as you | `send`, `broadcast`, `react`, `edit`, `delete`, `open_chat`, `picture`, `show_channel`, `leave`, `call` | what other people see (`call` rings their phone): each is a dry run until approved ([Safety model](#safety-model)) |
 | Your own settings | `read`, `section`, `notify` | your read marks, sidebar and notifications only |
-| Experimental | `edit`, `delete` | your own messages; only with `COTILLA_EXPERIMENTAL=1` |
  A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback.
 
 ### Connect a client

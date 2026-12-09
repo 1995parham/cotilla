@@ -21,7 +21,8 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `search --limit` and `--full`, with compact rows, a `snippet`, a `total` and a `truncated` flag; `history --compact`, `--max-chars` and `--deleted`.
 - `COTILLA_PROFILE`, to keep several accounts' logins and caches side by side.
 - `COTILLA_READONLY=1`, which serves only the MCP tools that read, and `COTILLA_UPLOAD_DIR`, the only folder the MCP server sends images from.
-- `COTILLA_EXPERIMENTAL=1`, which turns on the routes nobody has checked against a live account yet: one message by its id, `edit`, `delete`, `read --until`, `read --unread` and the activity feed.
+- `edit` and `delete`, which change or remove one of your own messages, in a chat or a channel thread; dry runs until `--yes`, like every other write, and MCP tools. Teams marks an edited message as edited, and keeps a deleted one in the history as deleted.
+- `COTILLA_EXPERIMENTAL=1`, which turns on the routes nobody has checked against a live account yet: one message by its id, `read --until`, `read --unread` and the activity feed.
 - Retries for a throttled or failing chat service request, and a new skype token when the old one is refused.
 - `COTILLA_WORKERS`, how many chats `search`, the `mentions` scan, `catchup` and `calls` read at once (8 by default, 1 for one at a time). They are several times faster on many chats, and answer exactly as before; a throttled answer holds every reader until its Retry-After has passed.
 

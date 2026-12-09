@@ -1062,11 +1062,10 @@ def own_message(t: Teams, cid: str, message: str, verb: str) -> dict:
 def op_edit(
     chat: str, message: str, text: str, yes: bool = False, raw_html: bool = False, confirm: str | None = None
 ) -> dict:
-    """Replace the text of one of the user's own messages with markdown (or `raw_html`). Experimental.
+    """Replace the text of one of the user's own messages with markdown (or `raw_html`).
 
     Everyone in the chat sees the change: a dry run unless yes; see op_send.
     """
-    config.require_experimental("edit")
     t = Teams()
     x = target_of(t, chat)
     cid = x["id"]
@@ -1084,11 +1083,10 @@ def op_edit(
 
 
 def op_delete(chat: str, message: str, yes: bool = False, confirm: str | None = None) -> dict:
-    """Delete one of the user's own messages. Experimental, and it cannot be undone from cotilla.
+    """Delete one of the user's own messages. It cannot be undone from cotilla.
 
     A dry run unless yes; see op_send.
     """
-    config.require_experimental("delete")
     t = Teams()
     x = target_of(t, chat)
     cid = x["id"]

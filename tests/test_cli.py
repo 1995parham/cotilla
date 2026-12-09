@@ -123,6 +123,8 @@ def test_mcp_tools():
         "image",
         "broadcast",
         "react",
+        "edit",
+        "delete",
         "open_chat",
         "picture",
         "call",

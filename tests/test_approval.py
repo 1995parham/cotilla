@@ -291,8 +291,7 @@ MINE = {**MESSAGE, "id": "2", "from": MESSAGE["from"].replace("8:orgid:ada", "8:
 
 
 @pytest.fixture
-def mine(chats, monkeypatch):
-    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+def mine(chats):
     chats._messages = {PROD: [MESSAGE, MINE]}
     return chats
 
@@ -301,9 +300,7 @@ def tool_names() -> set[str]:
     return {t.name for t in asyncio.run(server.build_server().list_tools())}
 
 
-def test_edit_and_delete_are_served_only_with_the_experimental_flag(monkeypatch):
-    assert not {"edit", "delete"} & tool_names()
-    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+def test_edit_and_delete_are_served_without_the_experimental_flag(monkeypatch):
     assert {"edit", "delete"} <= tool_names()
     monkeypatch.setattr(config, "READONLY", True)
     assert not {"edit", "delete"} & tool_names()

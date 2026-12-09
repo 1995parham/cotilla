@@ -15,7 +15,7 @@
     COTILLA_BROWSER  the browser `call` drives: a Playwright channel such as chrome, msedge or
                      chromium (default chrome, the installed Google Chrome)
     COTILLA_EXPERIMENTAL  1 turns on the chat-service routes nobody has checked against a live
-                     account yet: getting, editing and deleting one message, the activity feed,
+                     account yet: getting one message by its id, the activity feed,
                      and reading up to a message or marking a chat unread (default: off)
 
 The short-lived skype token is cached under XDG_STATE_HOME, in a file of its own per login (see

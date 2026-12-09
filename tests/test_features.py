@@ -1,5 +1,6 @@
 """The features for the daily triage: one message by id or link, catch-up, mentions, read marks,
-edit and delete, and thread replies. Routes nobody has checked live run only with COTILLA_EXPERIMENTAL."""
+edit and delete, and thread replies. Routes nobody has checked live run only with COTILLA_EXPERIMENTAL;
+edit and delete were checked live on 2026-12-09 and run without it."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -470,7 +471,6 @@ def mine_fixture(monkeypatch) -> RecordingTeams:
     return use(monkeypatch, conversations=[conversation(PROD, "alerts-prod")], messages={PROD: msgs})
 
 
-@pytest.mark.usefixtures("experimental")
 def test_edit_is_a_dry_run_until_yes(monkeypatch):
     fake = mine_fixture(monkeypatch)
     r = ops.op_edit("alerts-prod", "1", "the disk")
@@ -483,7 +483,6 @@ def test_edit_is_a_dry_run_until_yes(monkeypatch):
     assert fake.calls == [("edit", PROD, "1", "<p>the disk</p>")]
 
 
-@pytest.mark.usefixtures("experimental")
 def test_delete_is_a_dry_run_until_yes(monkeypatch):
     fake = mine_fixture(monkeypatch)
     r = ops.op_delete("alerts-prod", "1")
@@ -494,7 +493,6 @@ def test_delete_is_a_dry_run_until_yes(monkeypatch):
     assert fake.calls == [("delete", PROD, "1")]
 
 
-@pytest.mark.usefixtures("experimental")
 @pytest.mark.parametrize(
     "op",
     [lambda: ops.op_edit(PROD, "2", "x", yes=True), lambda: ops.op_delete(PROD, "2", yes=True)],
@@ -507,14 +505,12 @@ def test_edit_and_delete_refuse_a_message_that_is_not_mine(monkeypatch, op):
     assert fake.calls == []
 
 
-@pytest.mark.usefixtures("experimental")
 def test_edit_refuses_a_deleted_message(monkeypatch):
     mine_fixture(monkeypatch)
     with pytest.raises(CotillaError, match="already deleted"):
         ops.op_edit(PROD, "3", "x")
 
 
-@pytest.mark.usefixtures("experimental")
 def test_edit_confirm_binds_the_text_and_the_message(monkeypatch):
     fake = mine_fixture(monkeypatch)
     token = ops.op_edit(PROD, "1", "the disk")["confirm"]
@@ -525,14 +521,6 @@ def test_edit_confirm_binds_the_text_and_the_message(monkeypatch):
     with pytest.raises(CotillaError, match="changed since the preview"):
         ops.op_delete(PROD, "1", yes=True, confirm=token)
     assert fake.calls == []
-
-
-@pytest.mark.parametrize(
-    "op", [lambda: ops.op_edit(PROD, "1", "x"), lambda: ops.op_delete(PROD, "1")], ids=["edit", "delete"]
-)
-def test_edit_and_delete_are_experimental(op):
-    with pytest.raises(CotillaError, match="COTILLA_EXPERIMENTAL=1"):
-        op()
 
 
 def test_the_edit_request(teams, http):

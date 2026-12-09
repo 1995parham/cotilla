@@ -124,6 +124,8 @@ TOOL_CALLS = {
         ("alerts-prod", "hi", False, None, None, UPLOADS, "7"),
     ),
     "react": ({"chat": "alerts-prod", "message": "1"}, ("alerts-prod", "1", "like", False, False)),
+    "edit": ({"chat": "alerts-prod", "message": "1", "text": "the disk"}, ("alerts-prod", "1", "the disk", False)),
+    "delete": ({"chat": "alerts-prod", "message": "1"}, ("alerts-prod", "1", False)),
     "open_chat": ({"user": "8:orgid:x"}, ("8:orgid:x", False)),
     "picture": ({"chat": "alerts-prod", "file": "a.png"}, ("alerts-prod", "a.png", False, UPLOADS)),
     "groups": ({}, ()),
@@ -152,6 +154,8 @@ RETURNS = {
             "history",
             "send",
             "react",
+            "edit",
+            "delete",
             "open_chat",
             "picture",
             "broadcast",
@@ -251,9 +255,9 @@ def test_the_instructions_start_with_catchup_or_mentions():
     assert "COTILLA_EXPERIMENTAL" not in instructions
 
 
-def test_the_instructions_name_the_experimental_tools(monkeypatch):
+def test_the_instructions_name_the_experimental_routes(monkeypatch):
     monkeypatch.setattr(config, "EXPERIMENTAL", True)
-    assert "`edit` and `delete`" in (server.build_server().instructions or "")
+    assert "`read` takes `until` and `unread`" in (server.build_server().instructions or "")
     monkeypatch.setattr(config, "READONLY", True)
     assert "COTILLA_EXPERIMENTAL" not in (server.build_server().instructions or "")
 
@@ -262,8 +266,7 @@ README = Path(__file__).parent.parent / "README.md"
 
 
 @pytest.mark.skipif(not README.exists(), reason="the README is not shipped with the tests")
-def test_the_readme_names_every_tool(monkeypatch):
-    monkeypatch.setattr(config, "EXPERIMENTAL", True)
+def test_the_readme_names_every_tool():
     readme = README.read_text()
     missing = [t.name for t in asyncio.run(server.build_server().list_tools()) if f"`{t.name}`" not in readme]
     assert missing == []

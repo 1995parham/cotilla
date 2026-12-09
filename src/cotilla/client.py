@@ -231,7 +231,7 @@ class Teams:
         )
 
     def edit(self, conv: str, message: str, content: str, props: dict | None = None) -> None:
-        """Replace the text of one of the user's messages. Experimental, like `message`."""
+        """Replace the text of one of the user's messages; Teams marks it as edited."""
         path = f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}"
         self.call("PUT", path, json={**self._body(content, props or {}), "skypeeditedid": message})
 
@@ -245,7 +245,7 @@ class Teams:
         self.call("DELETE", f"/v1/threads/{quote(conv, safe='')}/members/{self.sk['me']}")
 
     def delete(self, conv: str, message: str) -> None:
-        """Delete one of the user's messages; it stays in the history as deleted. Experimental, like `message`."""
+        """Delete one of the user's messages; it stays in the history as deleted."""
         self.call("DELETE", f"/v1/users/ME/conversations/{quote(conv, safe='')}/messages/{quote(message, safe='')}")
 
     def set_property(
