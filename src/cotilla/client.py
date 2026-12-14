@@ -15,7 +15,7 @@ import requests
 from cotilla import config
 from cotilla.auth import CSA_SCOPE, SKYPE_SCOPE, UIS_SCOPE, skype, token
 from cotilla.errors import CotillaError, network
-from cotilla.text import AMS_HOSTS, before, instant
+from cotilla.text import AMS_HOSTS, CHAT_FILES, before, file_property, instant
 
 # How a request is retried, to the chat service and to CSA, NSS and AMS alike: a throttled (429) or
 # unavailable (503) answer up to THROTTLED times, waiting what Retry-After asks for, at most MAX_WAIT
@@ -31,6 +31,12 @@ CSA_Q = {"supportsAdditionalSystemGeneratedFolders": "true", "supportsSliceItems
 # User-Agent: a Teams desktop one with the trailing "/49" works; python-requests' default gets 400.
 AMS = "https://as-prod.asyncgw.teams.microsoft.com/v1/objects"
 MAX_DOWNLOAD = 20 * 2**20  # bytes: the largest image `ams_get` returns
+
+# Microsoft Graph, for the files of a chat, which live in the sender's OneDrive. It takes the Teams
+# client's token for Graph; the upload URL of a session is pre-authorised and gets no token.
+GRAPH = "https://graph.microsoft.com/v1.0"
+GRAPH_SCOPE = "https://graph.microsoft.com/.default"
+CHUNK = 32 * 320 * 2**10  # bytes of one upload request: 10 MiB, a multiple of 320 KiB as Graph asks
 AMS_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0 Teams/25060.205.3499.6849/49"
@@ -336,6 +342,51 @@ class Teams:
         if len(r.content) > MAX_DOWNLOAD:
             raise CotillaError(f"ams {urlsplit(url).path}: over {MAX_DOWNLOAD // 2**20} MB")
         return r.content, (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+
+    # Graph: the files of a chat, in the user's OneDrive
+
+    def graph(self, method: str, path: str, **kw: Any) -> dict:
+        """One Graph request on `path` (under GRAPH) with the Teams client's Graph token; its JSON."""
+        url = GRAPH + path
+        h = {"Authorization": f"Bearer {token(GRAPH_SCOPE)['access_token']}"}
+        with network(method, url):
+            r = self._send(method, url, self.plain, headers=h, **kw)
+        if r.status_code >= 300:
+            raise CotillaError(f"graph {method} {urlsplit(url).path} -> HTTP {r.status_code} {r.text[:300]}")
+        return r.json() if r.content else {}
+
+    def upload_file(self, name: str, data: bytes) -> dict:
+        """Put `data` in the user's OneDrive, in CHAT_FILES, as `name` (renamed when it is taken); the driveItem.
+
+        It goes through an upload session in CHUNK pieces, so its size is not limited to Graph's 4 MB
+        simple upload. The session URL is on the tenant's SharePoint host and gets no token.
+        """
+        path = f"/me/drive/root:/{quote(CHAT_FILES)}/{quote(name)}:/createUploadSession"
+        session = self.graph("POST", path, json={"item": {"@microsoft.graph.conflictBehavior": "rename"}})
+        url = session.get("uploadUrl") or ""
+        if urlsplit(url).scheme != "https":
+            raise CotillaError("graph gave no https upload URL for the file")
+        total, r = len(data), None
+        for start in range(0, total, CHUNK):
+            part = data[start : start + CHUNK]
+            span = f"bytes {start}-{start + len(part) - 1}/{total}"
+            with network("PUT", url):
+                r = self._send("PUT", url, self.plain, headers={"Content-Range": span}, data=part, timeout=300)
+            if r.status_code >= 300:
+                raise CotillaError(f"graph upload of {name} -> HTTP {r.status_code} {r.text[:300]}")
+        if r is None or r.status_code not in {200, 201}:
+            raise CotillaError(f"graph upload of {name} did not finish")
+        return r.json()
+
+    def share_file(self, name: str, data: bytes) -> dict:
+        """Upload a file for a chat and share it with a view link for the organisation, as the Teams
+        client does; the entry of the message's `files` property (see `text.file_property`)."""
+        item = self.upload_file(name, data)
+        view = {"type": "view", "scope": "organization"}
+        link = self.graph("POST", f"/me/drive/items/{item['id']}/createLink", json=view)
+        item = self.graph("GET", f"/me/drive/items/{item['id']}?$select=id,name,sharepointIds")
+        drive = self.graph("GET", "/me/drive?$select=webUrl")
+        return file_property(item, drive["webUrl"], link)
 
     # CSA: sidebar sections and the teams list
 

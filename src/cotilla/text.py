@@ -620,6 +620,49 @@ def img_tag(url: str, width: int, height: int, alt: str = "") -> str:
     )
 
 
+# The OneDrive folder the Teams client puts the files of a chat in; cotilla puts them there too.
+CHAT_FILES = "Microsoft Teams Chat Files"
+
+
+def file_property(item: dict, drive_url: str, link: dict) -> dict:
+    """One entry of a message's `files` property, as the Teams client writes it for a file in a chat.
+
+    `item` is the uploaded driveItem with its `sharepointIds`, `drive_url` the web URL of the user's
+    OneDrive library (`.../Documents`) and `link` the sharing permission that `createLink` returned.
+    The file's URL is built from the library and the name, as the Teams client builds it: Graph's own
+    `webUrl` of an Office file opens the Office viewer instead of naming the file.
+    """
+    name, sp = item["name"], item["sharepointIds"]
+    site = sp["siteUrl"].rstrip("/") + "/"
+    url = f"{drive_url.rstrip('/')}/{quote(CHAT_FILES)}/{quote(name)}"
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    uid = sp["listItemUniqueId"]
+    return {
+        "@type": "http://schema.skype.com/File",
+        "version": 2,
+        "id": uid,
+        "itemid": uid,
+        "fileName": name,
+        "fileType": ext,
+        "type": ext,
+        "title": name,
+        "state": "active",
+        "baseUrl": site,
+        "objectUrl": url,
+        "fileInfo": {
+            "itemId": item["id"],
+            "fileUrl": url,
+            "siteUrl": site,
+            "serverRelativeUrl": "",
+            "shareUrl": link["link"]["webUrl"],
+            "shareId": link["id"],
+        },
+        "fileChicletState": {"serviceName": "p2p", "state": "active"},
+        "permissionScope": "Organization",
+        "sharepointIds": sp,
+    }
+
+
 def chatty(m: dict, include_deleted: bool = False) -> bool:
     """Whether a simplified message is one people wrote or a call, not a roster or topic event.
 

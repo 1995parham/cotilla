@@ -64,21 +64,25 @@ NOTIFY = {
     "off": {"allNewPosts": "Off", "includeReplies": False, "channelMentions": "Off"},
 }
 MAX_IMAGE = 10 * 2**20  # bytes: a larger image is refused before it is read
-IMAGE_HEAD = 2**20  # what a dry run reads of an image to learn its type and size
+MAX_FILE = 100 * 2**20  # bytes: a larger file is refused before it is read
+IMAGE_HEAD = 2**20  # what a dry run reads of an image or a file to learn its type and size
 HISTORY_SCAN, HISTORY_FLOOR = 10, 1000  # history reads at most this many raw messages per one it keeps
 SEARCH_DEPTH = 1000  # search reads at most this many of each chat's newest messages
 SEARCH_PER_CHAT = 5  # the least number of hits search keeps from one chat
 
 
-def load_image(path: str, whole: bool = True, root: Path | None = None) -> tuple[bytes, str]:
-    """The bytes of a local image (only its first IMAGE_HEAD bytes when not `whole`), and its print.
+def load_local(
+    path: str, whole: bool = True, root: Path | None = None, limit: int = MAX_IMAGE, what: str = "image"
+) -> tuple[bytes, str]:
+    """The bytes of a local file (only its first IMAGE_HEAD bytes when not `whole`), and its print.
 
     The print, the file's size and a hash of its head, is the same whether the file was read whole
     or not, so a dry run and its confirmed call agree on it.
 
-    The file is checked before it is read: it must be a regular file of at most MAX_IMAGE bytes,
-    and an OSError becomes a CotillaError that does not say why. With `root`, the file must also
-    lie under that folder once symlinks are followed, and a relative path is taken from it.
+    The file is checked before it is read: it must be a regular, non-empty file of at most `limit`
+    bytes, and an OSError becomes a CotillaError that does not say why. With `root`, the file must
+    also lie under that folder once symlinks are followed, and a relative path is taken from it.
+    `what` names the file in the errors: an image or a file.
     """
     p = Path(path).expanduser()
     try:
@@ -86,19 +90,26 @@ def load_image(path: str, whole: bool = True, root: Path | None = None) -> tuple
             base = root.expanduser().resolve()
             p = (base / p).resolve()
             if not p.is_relative_to(base):
-                raise CotillaError(f"{path}: an image must come from {root}")
+                raise CotillaError(f"{path}: {'an' if what == 'image' else 'a'} {what} must come from {root}")
         st = p.stat()
         if not stat.S_ISREG(st.st_mode):
             raise CotillaError(f"{path} is not a regular file")
-        if st.st_size > MAX_IMAGE:
-            raise CotillaError(f"{path} is over {MAX_IMAGE // 2**20} MB")
+        if st.st_size > limit:
+            raise CotillaError(f"{path} is over {limit // 2**20} MB")
+        if not st.st_size:
+            raise CotillaError(f"{path} is empty")
         with p.open("rb") as f:
-            data = f.read(MAX_IMAGE + 1 if whole else IMAGE_HEAD)
+            data = f.read(limit + 1 if whole else IMAGE_HEAD)
     except OSError:
-        raise CotillaError(f"cannot read the image {path}") from None
-    if len(data) > MAX_IMAGE:
-        raise CotillaError(f"{path} is over {MAX_IMAGE // 2**20} MB")
+        raise CotillaError(f"cannot read the {what} {path}") from None
+    if len(data) > limit:
+        raise CotillaError(f"{path} is over {limit // 2**20} MB")
     return data, f"{st.st_size}:{hashlib.sha256(data[:IMAGE_HEAD]).hexdigest()}"
+
+
+def load_image(path: str, whole: bool = True, root: Path | None = None) -> tuple[bytes, str]:
+    """A local image of at most MAX_IMAGE bytes, as `load_local` reads it."""
+    return load_local(path, whole, root)
 
 
 def confirm_token(*parts: object) -> str:
@@ -892,21 +903,32 @@ def op_send(
     confirm: str | None = None,
     upload_dir: Path | None = None,
     reply_to: str | None = None,
+    files: list[str] | None = None,
 ) -> dict:
-    """Send text, and PNG or JPEG files shown inline below it (read whole and uploaded only when yes).
+    """Send text, PNG or JPEG files shown inline below it, and files attached to it (each read whole
+    and uploaded only when yes).
 
+    A file goes to the user's OneDrive, in the folder the Teams client uses for chat files, with a
+    view link for everyone in the organisation, and the message names it as the Teams client does;
+    a channel keeps its files in its team's SharePoint, so files go only to a chat.
     `reply_to`, a message id of the chat, quotes that message above the text, as the Teams client's
     Reply does; in a channel, a reply goes under its post with `thread` instead. The dry run returns
     the target, its title and kind, the quoted message as `replyTo`, and a `confirm` token; a
     confirmed call that passes `confirm` is refused when its target or content no longer matches
-    that preview. With `upload_dir`, every image must come from that folder.
+    that preview. With `upload_dir`, every image and file must come from that folder.
     """
     pics: list[tuple[str, bytes, str, str, int, int]] = []
     for p in images or []:
         data, mark = load_image(p, whole=yes, root=upload_dir)
         pics.append((p, data, mark, *image_info(data)))
+    docs: list[tuple[str, bytes, str, int]] = []
+    for p in files or []:
+        data, mark = load_local(p, whole=yes, root=upload_dir, limit=MAX_FILE, what="file")
+        docs.append((p, data, mark, int(mark.split(":", 1)[0])))
     t = Teams()
     x = target_of(t, chat)
+    if docs and x["kind"] == "channel":
+        raise CotillaError("files go only to a chat: a channel keeps its files in its team's SharePoint")
     target = thread_id(x["id"], thread)
     mentions = resolve_mentions(t, text, x["id"], raw_html)
     content = body_html(text, raw_html, mentions or None)
@@ -918,16 +940,20 @@ def op_send(
         props["qtdMsgs"] = quoted_property(quoted)
         replied = {"id": quoted["id"], "from": quoted["from"], "text": snippet(quoted["text"], "")}
     shown = [{"path": p, "type": ct, "width": w, "height": h} for p, _, _, ct, w, h in pics]
+    attached = [{"path": p, "name": Path(p).name, "bytes": size} for p, _, _, size in docs]
     marks = [f"{p}|{mark}" for p, _, mark, *_ in pics]
+    marks += [f"file:{p}|{mark}" for p, _, mark, _ in docs]
     token = confirm_token("send", target, content, *marks, *(m["mri"] for m in mentions))
-    out = {"to": target, "title": x["title"], "kind": x["kind"], "images": shown, "replyTo": replied}
-    out["mentions"] = mentions
+    out = {"to": target, "title": x["title"], "kind": x["kind"], "images": shown, "files": attached}
+    out |= {"replyTo": replied, "mentions": mentions}
     if not yes:
         return {"dryRun": True, **out, "html": content, "confirm": token}
     check_confirm(confirm, token)
     for p, data, _, ct, w, h in pics:
         url = t.ams_upload(x["id"], data, ct, "pish/image", "imgpsh", "imgo")
         content += img_tag(url, w, h, Path(p).stem)
+    if docs:
+        props["files"] = json.dumps([t.share_file(Path(p).name, data) for p, data, _, _ in docs])
     t.send(target, content, props=props or None)
     return {"dryRun": False, **out}
 

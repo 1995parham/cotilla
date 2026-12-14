@@ -222,6 +222,10 @@ class RecordingTeams:
         self.calls.append(("ams_upload", conv, ctype, kind))
         return f"https://ams.example/{kind}/{view}"
 
+    def share_file(self, name: str, data: bytes) -> dict:
+        self.calls.append(("share_file", name, len(data)))
+        return {"@type": "http://schema.skype.com/File", "fileName": name}
+
     def folder_actions(self, actions: list[dict], **extra: Any) -> dict:
         self.calls.append(("folder_actions", actions, extra))
         return {}

@@ -7,9 +7,9 @@
     COTILLA_GROUPS   JSON map of group names to lists of chats, for broadcast (default ~/.config/cotilla/groups.json)
     COTILLA_TENANT   tenant id or domain to sign in to (default "organizations")
     COTILLA_READONLY  1 serves only the MCP tools that read (default: all tools)
-    COTILLA_UPLOAD_DIR  the folder the MCP server may send images and call audio from (default:
-                     none, so no images over MCP, and call audio from anywhere); the command line
-                     takes them from anywhere
+    COTILLA_UPLOAD_DIR  the folder the MCP server may send images, files and call audio from
+                     (default: none, so no images or files over MCP, and call audio from anywhere);
+                     the command line takes them from anywhere
     COTILLA_WORKERS  how many chats a command that reads many (search, mentions, catchup, calls)
                      reads at once (default 8; 1 reads them one at a time)
     COTILLA_BROWSER  the browser `call` drives: a Playwright channel such as chrome, msedge or

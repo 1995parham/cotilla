@@ -273,6 +273,7 @@ def test_the_context_stays_out_of_the_schema():
         "images",
         "confirm",
         "reply_to",
+        "files",
     }
     assert tools["send"].input_schema["required"] == ["chat", "text"]
     assert (tools["send"].description or "").startswith("Send markdown as the user.")

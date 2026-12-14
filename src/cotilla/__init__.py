@@ -12,6 +12,7 @@ client itself speaks:
     -> chatsvcagg (CSA) for sidebar sections and the teams list
     -> NSS for channel notification settings
     -> AMS (asyncgw) for inline images and group pictures
+    -> Graph (OneDrive) for the files of a chat, which live in the sender's OneDrive
 
 These are the endpoints of the Teams web client, not a published API: they can
 change without notice, and cotilla signs in as the Teams client. Use cotilla on

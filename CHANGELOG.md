@@ -16,12 +16,13 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - `get`, one message by its id or its Teams link with the messages around it, and `replies`, one channel thread.
 - Real @mentions in `send`, `broadcast` and `edit`: `@[Full Name]` (a member cotilla knows by name) or `@[Label](<object id>)` notifies that person, and the dry run lists who a mention notifies.
 - `send --reply-to` (MCP `reply_to`), a reply that quotes one message of a chat, as the Teams client's Reply does.
+- `send --file` (MCP `files`), which attaches any file of at most 100 MB to a chat message as the Teams client does: uploaded to your OneDrive's `Microsoft Teams Chat Files` folder through Microsoft Graph, with a view link for your organisation. Over MCP the files must come from `COTILLA_UPLOAD_DIR`, as images do.
 - `image`, the inline images of one message: saved as files by the command, and returned as images by the read-only MCP tool, so an agent can look at a screenshot; `--small` takes the preview Teams keeps of each.
 - A Teams `link` on every message and search hit, and every `--chat` takes such a link.
 - `kind`, `images`, `mentions` and `mentionsMe` on every message, and a placeholder text for images, files, calls and recordings.
 - `search --limit` and `--full`, with compact rows, a `snippet`, a `total` and a `truncated` flag; `history --compact`, `--max-chars` and `--deleted`.
 - `COTILLA_PROFILE`, to keep several accounts' logins and caches side by side.
-- `COTILLA_READONLY=1`, which serves only the MCP tools that read, and `COTILLA_UPLOAD_DIR`, the only folder the MCP server sends images from.
+- `COTILLA_READONLY=1`, which serves only the MCP tools that read, and `COTILLA_UPLOAD_DIR`, the only folder the MCP server sends images and files from.
 - `edit` and `delete`, which change or remove one of your own messages, in a chat or a channel thread; dry runs until `--yes`, like every other write, and MCP tools. Teams marks an edited message as edited, and keeps a deleted one in the history as deleted.
 - `COTILLA_EXPERIMENTAL=1`, which turns on the routes nobody has checked against a live account yet: one message by its id, `read --until`, `read --unread` and the activity feed.
 - Retries for a throttled or failing chat service request, and a new skype token when the old one is refused.

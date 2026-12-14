@@ -281,8 +281,11 @@ def named(r: dict, key: str) -> str:
 
 
 def _send(args: argparse.Namespace) -> None:
-    r = op_send(args.chat, args.text, args.yes, args.html, args.thread, args.image, reply_to=args.reply_to)
+    r = op_send(
+        args.chat, args.text, args.yes, args.html, args.thread, args.image, reply_to=args.reply_to, files=args.file
+    )
     pics = "".join(f"\n  🖼 {x['path']} ({x['width']}×{x['height']})" for x in r["images"])
+    pics += "".join(f"\n  📎 {x['path']} ({x['bytes']} bytes)" for x in r.get("files") or [])
     quoted = r.get("replyTo")
     reply = f"\nin reply to {quoted['from']} #{quoted['id']}: {quoted['text']}" if quoted else ""
     head = f"{reply}{notified(r)}"
@@ -524,6 +527,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--text", required=True)
     s.add_argument("--html", action="store_true", help="--text is HTML, sent as it is, unsanitised")
     s.add_argument("--image", action="append", default=[], help="a PNG or JPEG shown inline, repeatable")
+    s.add_argument("--file", action="append", default=[], help="a file to attach, through your OneDrive; repeatable")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("react", help="react to a message, or take it back (dry run without --yes)")
     s.add_argument("--chat", required=True)

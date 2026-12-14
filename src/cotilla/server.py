@@ -171,9 +171,9 @@ async def _approve(ctx: "Context", question: str, preview: dict, confirm: str | 
 
 
 def _upload_dir(images: list[str]) -> Path | None:
-    """The folder MCP images must come from, COTILLA_UPLOAD_DIR; without it, images are refused."""
+    """The folder MCP images and files must come from, COTILLA_UPLOAD_DIR; without it, both are refused."""
     if images and config.UPLOAD_DIR is None:
-        raise CotillaError("images over MCP are off: set COTILLA_UPLOAD_DIR to the folder they may come from")
+        raise CotillaError("images and files over MCP are off: set COTILLA_UPLOAD_DIR to the folder they may come from")
     return config.UPLOAD_DIR
 
 
@@ -419,19 +419,26 @@ def _add_writes(server: "MCPServer") -> None:
         images: list[str] | None = None,
         confirm: str | None = None,
         reply_to: str | None = None,
+        files: list[str] | None = None,
     ) -> dict:
         """Send markdown as the user. A dry run unless yes is true: show the user the preview, and pass its
         `confirm` back with yes once they agree. @[Full Name] mentions a person (a real mention, which
         notifies them), and @[Label](object id) one named by id; the preview lists who is mentioned.
         images: PNG or JPEG files from the folder COTILLA_UPLOAD_DIR names (images are refused without
-        it), shown inline below the text. reply_to: a message id of the chat, quoted above the text as
-        Teams' Reply does (in a channel, use thread: the post's id)."""
-        root = _upload_dir(images or [])
-        kw = {"thread": thread, "images": images, "upload_dir": root, "reply_to": reply_to}
+        it), shown inline below the text. files: any files (a PDF, say; at most 100 MB each) from that
+        folder, attached as Teams attaches them: uploaded to the user's OneDrive with a view link for
+        everyone in the organisation; only to a chat, not a channel. reply_to: a message id of the chat,
+        quoted above the text as Teams' Reply does (in a channel, use thread: the post's id)."""
+        root = _upload_dir((images or []) + (files or []))
+        kw = {"thread": thread, "images": images, "upload_dir": root, "reply_to": reply_to, "files": files}
         r = await _off_loop(op_send, chat, text, False, **kw)
         if not yes:
             return r
         pics = "".join(f"\n  image: {x['path']}" for x in r["images"])
+        pics += "".join(
+            f"\n  file: {x['path']} (to your OneDrive, with a link anyone in your organisation can open)"
+            for x in r.get("files") or []
+        )
         quoted = r.get("replyTo")
         reply = f"\n\nIn reply to {quoted['from']}: {quoted['text']}" if quoted else ""
         question = f"Send this as you to {_shown(r['title'], r['to'])}?{reply}{_notified(r)}\n\n{text}{pics}"

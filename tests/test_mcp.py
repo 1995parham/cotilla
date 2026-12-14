@@ -122,7 +122,7 @@ TOOL_CALLS = {
     "channels": ({"team": "Acme"}, ("Acme",)),
     "send": (
         {"chat": "alerts-prod", "text": "hi", "reply_to": "7"},
-        ("alerts-prod", "hi", False, None, None, UPLOADS, "7"),
+        ("alerts-prod", "hi", False, None, None, UPLOADS, "7", None),
     ),
     "react": ({"chat": "alerts-prod", "message": "1"}, ("alerts-prod", "1", "like", False, False)),
     "edit": ({"chat": "alerts-prod", "message": "1", "text": "the disk"}, ("alerts-prod", "1", "the disk", False)),
