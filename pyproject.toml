@@ -3,7 +3,7 @@ name = "cotilla"
 version = "0.1.0"
 description = "Your Microsoft Teams, read and kept in order from a terminal or an AI agent (CLI + MCP server)"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Parham Alvani", email = "parham.alvani@gmail.com" }]
@@ -15,9 +15,9 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Communications :: Chat",
     "Typing :: Typed",
 ]
@@ -79,7 +79,7 @@ skip_covered = true
 fail_under = 92
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py313"
 line-length = 120
 
 [tool.ruff.lint]
@@ -123,7 +123,7 @@ allowed-confusables = ["×"]
 max-complexity = 15
 
 [tool.ty.environment]
-python-version = "3.12"
+python-version = "3.13"
 
 [tool.ty.rules]
 possibly-missing-attribute = "error"

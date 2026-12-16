@@ -6,7 +6,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 
 ### Added
 
-- The `cotilla` package on PyPI, with a `cotilla` command and `python -m cotilla`, for Python 3.12, 3.13 and 3.14.
+- The `cotilla` package on PyPI, with a `cotilla` command and `python -m cotilla`, for Python 3.13, 3.14 and 3.15.
 - An MCP server (`cotilla mcp`) that serves the same operations as tools, and a `server.json` entry for the MCP Registry.
 - `catchup`, the messages each unread chat got since its read mark, and `mentions`, who @mentioned you.
 - `call`, which rings the other person of a one-on-one through Teams web in a browser (Playwright, the optional `call` extra) and plays a WAV file once they answer; `call-login` signs the browser in once. A dry run until `--yes`, and an MCP tool approved like every write.

@@ -25,10 +25,10 @@ def test_python_m_cotilla():
     assert out.stdout.strip() == f"cotilla {cotilla.__version__}"
 
 
-def test_python_floor_is_312():
-    assert PYPROJECT["project"]["requires-python"] == ">=3.12"
-    assert PYPROJECT["tool"]["ruff"]["target-version"] == "py312"
-    assert PYPROJECT["tool"]["ty"]["environment"]["python-version"] == "3.12"
+def test_python_floor_is_313():
+    assert PYPROJECT["project"]["requires-python"] == ">=3.13"
+    assert PYPROJECT["tool"]["ruff"]["target-version"] == "py313"
+    assert PYPROJECT["tool"]["ty"]["environment"]["python-version"] == "3.13"
 
 
 def test_sdist_ships_the_tests():
@@ -42,7 +42,7 @@ def test_sdist_ships_the_registry_entry():
 def test_classifiers_list_every_supported_python():
     classifiers = PYPROJECT["project"]["classifiers"]
     pythons = {c.rsplit(" :: ", 1)[1] for c in classifiers if c.startswith("Programming Language :: Python :: 3.")}
-    assert pythons == {"3.12", "3.13", "3.14"}
+    assert pythons == {"3.13", "3.14", "3.15"}
     assert not [c for c in classifiers if c.startswith("License ::")], "PEP 639: the license field says it"
 
 
