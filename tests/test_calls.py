@@ -170,7 +170,9 @@ def link(conv: str, mid: str) -> str:
 
 
 def test_an_ongoing_call_is_a_start_with_no_end(monkeypatch):
-    use(monkeypatch, [conversation(TEAM, "Platform")], {TEAM: [call_message("10", started(CALL_1, ago(30)), 30)]})
+    # One clock read: a second ago() call can land in the next second and fail the compare.
+    start = ago(30)
+    use(monkeypatch, [conversation(TEAM, "Platform")], {TEAM: [call_message("10", started(CALL_1, start), 30)]})
     found = ops.op_calls()
     assert found == {
         "ongoing": [
@@ -179,7 +181,7 @@ def test_an_ongoing_call_is_a_start_with_no_end(monkeypatch):
                 "chat": "Platform",
                 "kind": "group",
                 "callId": CALL_1,
-                "startedAt": text.call_time(call_time(ago(30))),
+                "startedAt": text.call_time(call_time(start)),
                 "minutes": 30,
                 "organizer": "ada@acme.example",
                 "meetingType": "Adhoc",
@@ -192,9 +194,10 @@ def test_an_ongoing_call_is_a_start_with_no_end(monkeypatch):
 
 
 def test_a_finished_call_is_not_ongoing_and_is_listed_with_ended(monkeypatch):
+    start = ago(40)
     messages = [
-        call_message("10", started(CALL_1, ago(40)), 40),
-        call_message("11", ended(CALL_1, ago(40), 1500, PARTS), 15),
+        call_message("10", started(CALL_1, start), 40),
+        call_message("11", ended(CALL_1, start, 1500, PARTS), 15),
     ]
     use(monkeypatch, [conversation(TEAM, "Platform")], {TEAM: messages})
     assert ops.op_calls()["ongoing"] == []
@@ -204,7 +207,7 @@ def test_a_finished_call_is_not_ongoing_and_is_listed_with_ended(monkeypatch):
         "chat": "Platform",
         "kind": "group",
         "callId": CALL_1,
-        "startedAt": text.call_time(call_time(ago(40))),
+        "startedAt": text.call_time(call_time(start)),
         "endedAt": messages[1]["originalarrivaltime"],
         "minutes": 25,
         "participants": ["Ada Example", "Me", "Bob Example"],
