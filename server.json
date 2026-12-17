@@ -67,6 +67,12 @@
           "default": "chrome"
         },
         {
+          "name": "COTILLA_KEYCHAIN",
+          "description": "Keep the login (the MSAL token cache) in the macOS Keychain instead of in COTILLA_TOKEN",
+          "format": "boolean",
+          "default": "false"
+        },
+        {
           "name": "COTILLA_EXPERIMENTAL",
           "description": "Turn on the routes nobody has checked against a live account yet",
           "format": "boolean",

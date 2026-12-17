@@ -6,6 +6,7 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 
 ### Added
 
+- `COTILLA_KEYCHAIN=1`, which keeps the login (the MSAL token cache with the refresh token) in the macOS Keychain instead of in a file, through Microsoft's `msal-extensions`; `cotilla logout` deletes the Keychain item.
 - The `cotilla` package on PyPI, with a `cotilla` command and `python -m cotilla`, for Python 3.13, 3.14 and 3.15.
 - An MCP server (`cotilla mcp`) that serves the same operations as tools, and a `server.json` entry for the MCP Registry.
 - `catchup`, the messages each unread chat got since its read mark, and `mentions`, who @mentioned you.

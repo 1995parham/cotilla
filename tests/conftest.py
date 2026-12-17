@@ -27,6 +27,7 @@ ENV = (
     "COTILLA_READONLY",
     "COTILLA_EXPERIMENTAL",
     "COTILLA_WORKERS",
+    "COTILLA_KEYCHAIN",
 )
 
 
@@ -58,6 +59,7 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "UPLOAD_DIR", None)
     monkeypatch.setattr(config, "READONLY", False)
     monkeypatch.setattr(config, "EXPERIMENTAL", False)
+    monkeypatch.setattr(config, "KEYCHAIN", False)
     monkeypatch.setattr(config, "WORKERS", config.DEFAULT_WORKERS)
     monkeypatch.setattr(ops, "_NAMELESS", set())
     return home

@@ -276,6 +276,7 @@ Configuration comes from the environment only, and nothing personal lives in the
 | --- | --- | --- |
 | `COTILLA_PROFILE` | a name for one account's login and caches, to run several side by side | none |
 | `COTILLA_TOKEN` | the MSAL token cache: a refresh token for the whole account | `~/.config/cotilla/token.json`, or `token-<profile>.json` with a profile |
+| `COTILLA_KEYCHAIN` | `1` keeps the MSAL token cache in the macOS Keychain (service `cotilla`, account `token-<profile>`, or `token-<hash>` without a profile) instead of in `COTILLA_TOKEN`, whose path then only names the login; `cotilla logout` deletes the item | off |
 | `COTILLA_ALIASES` | short names for conversations | `~/.config/cotilla/aliases.json` |
 | `COTILLA_GROUPS` | named lists of chats for `broadcast` | `~/.config/cotilla/groups.json` |
 | `COTILLA_TENANT` | the tenant to sign in to | `organizations` |

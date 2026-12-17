@@ -12,7 +12,7 @@ import requests
 
 import cotilla
 from cotilla import config
-from cotilla.auth import login
+from cotilla.auth import forget_login, login
 from cotilla.errors import CotillaError
 from cotilla.ops import (
     ACTIVITIES,
@@ -102,7 +102,7 @@ def _login(_args: argparse.Namespace) -> None:
 
 
 def _logout(_args: argparse.Namespace) -> None:
-    config.TOKEN.unlink(missing_ok=True)
+    forget_login()
     config.SKYPE.unlink(missing_ok=True)
     config.LEGACY_SKYPE.unlink(missing_ok=True)
     config.names_path().unlink(missing_ok=True)

@@ -6,9 +6,11 @@ import os
 import stat
 import threading
 import time
+from typing import ClassVar
 
 import msal
 import pytest
+from msal_extensions.persistence import PersistenceNotFound
 
 from cotilla import auth, config
 from cotilla.errors import CotillaError
@@ -391,3 +393,100 @@ def test_login_works_over_a_corrupt_token_cache(app):
     app.result = {"access_token": "aad", "id_token_claims": {"preferred_username": "ada@acme.example"}}
     assert auth.login() == "ada@acme.example"
     assert isinstance(json.loads(config.TOKEN.read_text()), dict)
+
+
+class FakeKeychain:
+    """The Keychain item of one login, in memory."""
+
+    items: ClassVar[dict[str, str]] = {}
+
+    def load(self):
+        if config.keychain_account() not in self.items:
+            raise PersistenceNotFound(location=config.keychain_account())
+        return self.items[config.keychain_account()]
+
+    def save(self, content):
+        self.items[config.keychain_account()] = content
+
+
+@pytest.fixture
+def keychain(monkeypatch):
+    """COTILLA_KEYCHAIN on, with the Keychain faked and `security` recorded instead of run."""
+    monkeypatch.setattr(config, "KEYCHAIN", True)
+    monkeypatch.setattr(auth.sys, "platform", "darwin")
+    monkeypatch.setattr(FakeKeychain, "items", {})
+    monkeypatch.setattr(auth, "_keychain", FakeKeychain)
+    monkeypatch.setattr(auth.msal, "PublicClientApplication", lambda *_a, **_kw: None)
+    ran: list[list[str]] = []
+    monkeypatch.setattr(auth.subprocess, "run", lambda argv, **_: ran.append(argv))
+    return ran
+
+
+@pytest.mark.usefixtures("keychain")
+def test_keychain_save_writes_the_keychain_not_the_file():
+    cache = msal.SerializableTokenCache()
+    cache.has_state_changed = True
+    auth._save(cache)
+    assert json.loads(FakeKeychain.items[config.keychain_account()]) is not None
+    assert not config.TOKEN.exists()
+
+
+@pytest.mark.usefixtures("keychain")
+def test_keychain_app_reads_the_saved_login(monkeypatch):
+    FakeKeychain.items[config.keychain_account()] = '{"AccessToken": {}}'
+    read: list[str] = []
+    monkeypatch.setattr(msal.SerializableTokenCache, "deserialize", lambda _self, text: read.append(text))
+    auth._app()
+    assert read == ['{"AccessToken": {}}']
+
+
+@pytest.mark.usefixtures("keychain")
+def test_keychain_without_a_login_starts_empty(monkeypatch):
+    read: list[str] = []
+    monkeypatch.setattr(msal.SerializableTokenCache, "deserialize", lambda _self, text: read.append(text))
+    auth._app()
+    assert read == []
+
+
+@pytest.mark.usefixtures("keychain")
+def test_keychain_names_itself_when_the_cache_is_corrupt():
+    FakeKeychain.items[config.keychain_account()] = "not json"
+    with pytest.raises(CotillaError, match=f"Keychain cotilla/{config.keychain_account()}"):
+        auth._app()
+
+
+@pytest.mark.usefixtures("keychain")
+def test_keychain_login_saves_to_the_keychain(app):
+    app.result = {"access_token": "aad", "id_token_claims": {"preferred_username": "ada@acme.example"}}
+    auth.login()
+    assert config.keychain_account() in FakeKeychain.items
+    assert not config.TOKEN.exists()
+
+
+def test_keychain_account_follows_the_profile(monkeypatch):
+    monkeypatch.setattr(config, "PROFILE", "work")
+    assert config.keychain_account() == "token-work"
+
+
+def test_forget_login_deletes_the_keychain_item(keychain):
+    auth.forget_login()
+    assert keychain == [
+        ["/usr/bin/security", "delete-generic-password", "-s", "cotilla", "-a", config.keychain_account()]
+    ]
+
+
+def test_forget_login_without_keychain_runs_nothing(monkeypatch):
+    ran: list[list[str]] = []
+    monkeypatch.setattr(auth.subprocess, "run", lambda argv, **_: ran.append(argv))
+    config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    config.TOKEN.write_text("{}")
+    auth.forget_login()
+    assert not config.TOKEN.exists()
+    assert ran == []
+
+
+def test_keychain_refused_off_macos(monkeypatch):
+    monkeypatch.setattr(config, "KEYCHAIN", True)
+    monkeypatch.setattr(auth.sys, "platform", "linux")
+    with pytest.raises(CotillaError, match="needs the macOS Keychain"):
+        auth._app()
