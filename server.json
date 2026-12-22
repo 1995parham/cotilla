@@ -68,7 +68,7 @@
         },
         {
           "name": "COTILLA_KEYCHAIN",
-          "description": "Keep the login (the MSAL token cache) in the macOS Keychain instead of in COTILLA_TOKEN",
+          "description": "Keep the login (the MSAL token cache) and the skype token in the macOS Keychain instead of in files",
           "format": "boolean",
           "default": "false"
         },

@@ -12,7 +12,7 @@ import requests
 
 import cotilla
 from cotilla import config
-from cotilla.auth import forget_login, login
+from cotilla.auth import forget_login, forget_skype, login
 from cotilla.errors import CotillaError
 from cotilla.ops import (
     ACTIVITIES,
@@ -102,10 +102,12 @@ def _login(_args: argparse.Namespace) -> None:
 
 
 def _logout(_args: argparse.Namespace) -> None:
-    forget_login()
-    config.SKYPE.unlink(missing_ok=True)
     config.LEGACY_SKYPE.unlink(missing_ok=True)
     config.names_path().unlink(missing_ok=True)
+    try:
+        forget_login()
+    finally:
+        forget_skype()  # also when the login could not be deleted
     print("removed the token caches and the name cache")
 
 

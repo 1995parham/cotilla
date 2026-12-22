@@ -3,9 +3,9 @@
     COTILLA_PROFILE  name of one account's login and caches, for running several (default: none)
     COTILLA_TOKEN    MSAL token cache: the login (default ~/.config/cotilla/token.json, or
                      token-<profile>.json with a profile)
-    COTILLA_KEYCHAIN 1 keeps the MSAL token cache in the macOS Keychain (service "cotilla", account
-                     `keychain_account()`) instead of in COTILLA_TOKEN, whose path then only names the
-                     login (default: off)
+    COTILLA_KEYCHAIN 1 keeps the MSAL token cache and the skype token in the macOS Keychain (service
+                     "cotilla", accounts `keychain_account()` and `keychain_account("skype")`) instead of
+                     in files; the path of COTILLA_TOKEN then only names the login (default: off)
     COTILLA_ALIASES  JSON map of short names to conversation ids (default ~/.config/cotilla/aliases.json)
     COTILLA_GROUPS   JSON map of group names to lists of chats, for broadcast (default ~/.config/cotilla/groups.json)
     COTILLA_TENANT   tenant id or domain to sign in to (default "organizations")
@@ -79,9 +79,9 @@ def skype_path(token: Path, profile: str = "") -> Path:
     return STATE / f"skype-{login_name(token, profile)}.json"
 
 
-def keychain_account() -> str:
-    """The Keychain account of the current login's token cache, read from TOKEN and PROFILE at call time."""
-    return f"token-{login_name(TOKEN, PROFILE)}"
+def keychain_account(kind: str = "token") -> str:
+    """The Keychain account of the current login's token cache, or of its `skype` token, read at call time."""
+    return f"{kind}-{login_name(TOKEN, PROFILE)}"
 
 
 def browser_path() -> Path:

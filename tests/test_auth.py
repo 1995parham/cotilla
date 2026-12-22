@@ -4,6 +4,8 @@ import base64
 import json
 import os
 import stat
+import subprocess
+import sys
 import threading
 import time
 from typing import ClassVar
@@ -12,7 +14,7 @@ import msal
 import pytest
 from msal_extensions.persistence import PersistenceNotFound
 
-from cotilla import auth, config
+from cotilla import auth, cli, config
 from cotilla.errors import CotillaError
 
 
@@ -395,18 +397,27 @@ def test_login_works_over_a_corrupt_token_cache(app):
     assert isinstance(json.loads(config.TOKEN.read_text()), dict)
 
 
+class KeychainRefusedError(OSError):
+    """What msal-extensions raises when macOS refuses; the user pressed Deny."""
+
+    exit_status = -128
+
+
 class FakeKeychain:
-    """The Keychain item of one login, in memory."""
+    """The Keychain items of cotilla, in memory."""
 
     items: ClassVar[dict[str, str]] = {}
 
+    def __init__(self, account):
+        self.account = account
+
     def load(self):
-        if config.keychain_account() not in self.items:
-            raise PersistenceNotFound(location=config.keychain_account())
-        return self.items[config.keychain_account()]
+        if self.account not in self.items:
+            raise PersistenceNotFound(location=self.account)
+        return self.items[self.account]
 
     def save(self, content):
-        self.items[config.keychain_account()] = content
+        self.items[self.account] = content
 
 
 @pytest.fixture
@@ -418,7 +429,13 @@ def keychain(monkeypatch):
     monkeypatch.setattr(auth, "_keychain", FakeKeychain)
     monkeypatch.setattr(auth.msal, "PublicClientApplication", lambda *_a, **_kw: None)
     ran: list[list[str]] = []
-    monkeypatch.setattr(auth.subprocess, "run", lambda argv, **_: ran.append(argv))
+
+    def security(argv, **_):
+        ran.append(argv)
+        found = FakeKeychain.items.pop(argv[-1], None) is not None
+        return subprocess.CompletedProcess(argv, 0 if found else auth.SECURITY_NOT_FOUND)
+
+    monkeypatch.setattr(auth.subprocess, "run", security)
     return ran
 
 
@@ -458,6 +475,8 @@ def test_keychain_names_itself_when_the_cache_is_corrupt():
 @pytest.mark.usefixtures("keychain")
 def test_keychain_login_saves_to_the_keychain(app):
     app.result = {"access_token": "aad", "id_token_claims": {"preferred_username": "ada@acme.example"}}
+    config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    config.TOKEN.write_text("the old login in plain text")
     auth.login()
     assert config.keychain_account() in FakeKeychain.items
     assert not config.TOKEN.exists()
@@ -490,3 +509,61 @@ def test_keychain_refused_off_macos(monkeypatch):
     monkeypatch.setattr(auth.sys, "platform", "linux")
     with pytest.raises(CotillaError, match="needs the macOS Keychain"):
         auth._app()
+
+
+@pytest.mark.usefixtures("keychain")
+def test_keychain_login_keeps_the_old_file_when_the_save_is_refused(app, monkeypatch):
+    app.result = {"access_token": "aad"}
+    config.TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    config.TOKEN.write_text("the old login")
+    monkeypatch.setattr(FakeKeychain, "save", _refuse)
+    with pytest.raises(CotillaError, match="macOS refused access"):
+        auth.login()
+    assert config.TOKEN.read_text() == "the old login"
+
+
+def _refuse(*_):
+    raise KeychainRefusedError
+
+
+@pytest.mark.usefixtures("keychain")
+def test_keychain_refusal_is_a_readable_error(monkeypatch):
+    monkeypatch.setattr(FakeKeychain, "load", _refuse)
+    with pytest.raises(CotillaError, match=r"macOS refused access \(status -128\)"):
+        auth._app()
+
+
+@pytest.mark.usefixtures("keychain")
+def test_keychain_keeps_the_skype_token_out_of_the_file(monkeypatch):
+    data = {"tokens": {"skypeToken": "fresh", "expiresIn": 3600}, "_claims": {}}
+    asked: list[int] = []
+    monkeypatch.setattr(auth, "authz", lambda: asked.append(1) or data)
+    config.SKYPE.parent.mkdir(parents=True, exist_ok=True)
+    config.SKYPE.write_text("{}")
+    assert auth.skype()["token"] == "fresh"
+    assert auth.skype()["token"] == "fresh"
+    assert len(asked) == 1
+    assert json.loads(FakeKeychain.items[config.keychain_account("skype")])["token"] == "fresh"
+    assert not config.SKYPE.exists()
+    auth.forget_skype()
+    assert FakeKeychain.items == {}
+
+
+@pytest.mark.usefixtures("keychain")
+def test_logout_fails_when_a_keychain_item_stays(monkeypatch):
+    ran: list[str] = []
+
+    def locked(argv, **_):
+        ran.append(argv[-1])
+        return subprocess.CompletedProcess(argv, 36)
+
+    monkeypatch.setattr(auth.subprocess, "run", locked)
+    with pytest.raises(CotillaError, match="was not deleted"):
+        cli.run(cli.build_parser().parse_args(["logout"]))
+    assert ran == [config.keychain_account(), config.keychain_account("skype")]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs the Security framework")
+def test_keychain_item_has_the_service_and_the_account():
+    item = auth._keychain("token-test")
+    assert (item._service_name, item._account_name) == ("cotilla", "token-test")

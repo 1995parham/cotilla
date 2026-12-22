@@ -18,7 +18,7 @@ Only the latest minor release gets security fixes. Upgrade to it before you repo
 
 These are in scope:
 
-- **The token cache and the skype token.** Anything that lets another local user or another process read them, that writes them with a wider mode than 0600, or that sends the skype token to a host other than the chat service's, the Teams media store's (AMS) or the notification service's (NSS).
+- **The token cache and the skype token.** Anything that lets another local user read them, that writes them with a wider mode than 0600, that leaves them in a file while `COTILLA_KEYCHAIN` is on, that keeps them after a `cotilla logout` which reported success, or that sends the skype token to a host other than the chat service's, the Teams media store's (AMS) or the notification service's (NSS).
 - **The write guard.** A way for an agent to send, react, edit, delete, join a channel or open a chat without the user's approval: around the dry run, the `confirm` token that binds a preview to its target and its exact content, MCP elicitation, or `COTILLA_READONLY`.
 - **The upload path.** A way for the MCP server to send a file from outside `COTILLA_UPLOAD_DIR`, through a relative path, a symlink or a race, or to send any image when the setting is unset.
 - **Prompt injection through message text.** Text in a chat that makes cotilla itself, rather than the agent that reads it, do something the user did not ask for, or that reaches the user's approval prompt in a misleading form.
@@ -29,4 +29,5 @@ These are out of scope:
 - An agent that follows instructions it read in a message, when cotilla still asked the user before any write. The tool descriptions mark message text as untrusted; what the agent does with it is the agent's and its client's business.
 - Microsoft's own services, and what an organisation's administrators can see of a sign-in. Report a flaw in Teams to Microsoft.
 - Anything that needs the attacker to have the user's token cache already: that is the whole account.
+- A program that already runs as the user: it can read a token file, and with `COTILLA_KEYCHAIN` a script run by the same Python interpreter can read the Keychain items.
 - A change on Microsoft's side that makes a route stop working. Open an ordinary issue for that.

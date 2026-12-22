@@ -12,8 +12,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import requests
 
-from cotilla import config
-from cotilla.auth import CSA_SCOPE, SKYPE_SCOPE, UIS_SCOPE, skype, token
+from cotilla.auth import CSA_SCOPE, SKYPE_SCOPE, UIS_SCOPE, forget_skype, skype, token
 from cotilla.errors import CotillaError, network
 from cotilla.text import AMS_HOSTS, CHAT_FILES, before, file_property, instant
 
@@ -85,7 +84,7 @@ class Teams:
 
     def refresh(self) -> None:
         """Drop the cached skype token and get a new one from authsvc."""
-        config.SKYPE.unlink(missing_ok=True)
+        forget_skype()
         self._use(skype())
 
     # chat service
@@ -113,7 +112,7 @@ class Teams:
             with network(method, url):
                 r = self._send(method, url, **kw)
         if r.status_code == 401:
-            config.SKYPE.unlink(missing_ok=True)
+            forget_skype()
             raise CotillaError("chatsvc -> HTTP 401: skype token refused after a refresh; run `cotilla login`")
         if r.status_code >= 400:
             raise CotillaError(f"chatsvc {method} {url} -> HTTP {r.status_code} {r.text[:300]}")

@@ -1,8 +1,8 @@
 """The login: MSAL with the Teams desktop public client, then the skype token from authsvc.
 
 The MSAL token cache holds the refresh token for the whole account. It is the file config.TOKEN,
-or, with config.KEYCHAIN, a generic password in the macOS Keychain. The skype token and the
-regional service URLs are cached in config.SKYPE until near expiry. The files are written
+and the skype token, with the regional service URLs, is cached in config.SKYPE until near expiry.
+With config.KEYCHAIN both are generic passwords in the macOS Keychain instead. The files are written
 atomically and owner-only, and one lock keeps the threads of one process from refreshing the
 caches at the same time.
 """
@@ -14,7 +14,9 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from pathlib import Path
 
 import msal
 import requests
@@ -27,6 +29,7 @@ SKYPE_SCOPE = "https://api.spaces.skype.com/.default"
 CSA_SCOPE = "https://chatsvcagg.teams.microsoft.com/.default"
 UIS_SCOPE = "https://uis.teams.microsoft.com/.default"
 AUTHZ = "https://teams.microsoft.com/api/authsvc/v1.0/authz"
+SECURITY_NOT_FOUND = 44  # the exit status of `security` when there is no such item
 
 
 # One lock for the caches: the MCP server runs each tool call in a worker thread, so two calls can
@@ -49,17 +52,28 @@ def _authority() -> str:
     return f"https://login.microsoftonline.com/{config.TENANT}"
 
 
-def _keychain():
-    """The Keychain item of the current login's token cache; macOS only."""
+def _keychain(account: str):
+    """The Keychain item `account` of cotilla; macOS only."""
     if sys.platform != "darwin":
         raise CotillaError("COTILLA_KEYCHAIN needs the macOS Keychain; unset it to keep the login in COTILLA_TOKEN")
     from msal_extensions import KeychainPersistence  # noqa: PLC0415 - it loads the Security framework
 
-    signal = config.STATE / f"keychain-{config.login_name(config.TOKEN, config.PROFILE)}.signal"
+    signal = config.STATE / f"keychain-{account}.signal"
     signal.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return KeychainPersistence(
-        str(signal), service_name=config.KEYCHAIN_SERVICE, account_name=config.keychain_account()
-    )
+    return KeychainPersistence(str(signal), service_name=config.KEYCHAIN_SERVICE, account_name=account)
+
+
+@contextmanager
+def _keychain_errors(account: str) -> Generator[None]:
+    """Raise a Keychain that refuses (access denied, locked, no session) as a CotillaError with its status."""
+    try:
+        yield
+    except OSError as e:
+        status = getattr(e, "exit_status", None) or e
+        raise CotillaError(
+            f"Keychain {config.KEYCHAIN_SERVICE}/{account}: macOS refused access (status {status}); "
+            "unlock the login keychain and allow the access"
+        ) from e
 
 
 def _where() -> str:
@@ -67,42 +81,55 @@ def _where() -> str:
     return f"Keychain {config.KEYCHAIN_SERVICE}/{config.keychain_account()}" if config.KEYCHAIN else str(config.TOKEN)
 
 
-def _read_login() -> str | None:
-    """The saved token cache, or None when there is none."""
+def _read_secret(path: Path, account: str) -> str | None:
+    """The secret in the file `path`, or with config.KEYCHAIN in the item `account`; None when there is none."""
     if not config.KEYCHAIN:
-        return config.TOKEN.read_text() if config.TOKEN.exists() else None
+        return path.read_text() if path.exists() else None
     from msal_extensions.persistence import PersistenceNotFound  # noqa: PLC0415 - see _keychain
 
-    try:
-        return _keychain().load() or None
-    except PersistenceNotFound:
-        return None
+    # PersistenceNotFound is an OSError too, so it is caught inside the guard
+    with _keychain_errors(account):
+        try:
+            return _keychain(account).load() or None
+        except PersistenceNotFound:
+            return None
 
 
-def _write_login(text: str) -> None:
+def _write_secret(path: Path, account: str, text: str) -> None:
     if config.KEYCHAIN:
-        _keychain().save(text)
+        with _keychain_errors(account):
+            _keychain(account).save(text)
     else:
-        config.write_private(config.TOKEN, text)
+        config.write_private(path, text)
+
+
+def _forget_secret(path: Path, account: str) -> None:
+    """Remove the file, and with config.KEYCHAIN the Keychain item; an item that stays is an error, never silent."""
+    path.unlink(missing_ok=True)
+    if not config.KEYCHAIN or sys.platform != "darwin":
+        return
+    # nothing secret is on the command line
+    done = subprocess.run(  # noqa: S603
+        ["/usr/bin/security", "delete-generic-password", "-s", config.KEYCHAIN_SERVICE, "-a", account],
+        check=False,
+        capture_output=True,
+    )
+    if done.returncode not in {0, SECURITY_NOT_FOUND}:
+        raise CotillaError(
+            f"Keychain {config.KEYCHAIN_SERVICE}/{account} was not deleted (`security` exited {done.returncode}): "
+            "unlock the login keychain and try again, or delete the item in Keychain Access"
+        )
 
 
 def forget_login() -> None:
     """Remove the saved token cache, from the Keychain too when config.KEYCHAIN is set."""
-    config.TOKEN.unlink(missing_ok=True)
-    if config.KEYCHAIN and sys.platform == "darwin":
-        # `security` exits 44 when there is no such item; nothing secret is on its command line
-        subprocess.run(  # noqa: S603
-            [
-                "/usr/bin/security",
-                "delete-generic-password",
-                "-s",
-                config.KEYCHAIN_SERVICE,
-                "-a",
-                config.keychain_account(),
-            ],
-            check=False,
-            capture_output=True,
-        )
+    _forget_secret(config.TOKEN, config.keychain_account())
+
+
+@_locked
+def forget_skype() -> None:
+    """Remove the cached skype token, so the next `skype()` gets a new one."""
+    _forget_secret(config.SKYPE, config.keychain_account("skype"))
 
 
 def _app(fresh: bool = False) -> tuple[msal.PublicClientApplication, msal.SerializableTokenCache]:
@@ -110,7 +137,7 @@ def _app(fresh: bool = False) -> tuple[msal.PublicClientApplication, msal.Serial
     cache = msal.SerializableTokenCache()
     if not fresh:
         try:
-            saved = _read_login()
+            saved = _read_secret(config.TOKEN, config.keychain_account())
             if saved is not None:
                 cache.deserialize(saved)
         except ValueError as e:
@@ -121,7 +148,7 @@ def _app(fresh: bool = False) -> tuple[msal.PublicClientApplication, msal.Serial
 
 def _save(cache: msal.SerializableTokenCache) -> None:
     if cache.has_state_changed:
-        _write_login(cache.serialize())
+        _write_secret(config.TOKEN, config.keychain_account(), cache.serialize())
 
 
 @_locked
@@ -179,9 +206,9 @@ def authz() -> dict:
 
 
 def _cached_skype() -> dict | None:
-    """The cached skype token, or None when there is none or the file cannot be read as an object."""
+    """The cached skype token, or None when there is none or it cannot be read as an object."""
     try:
-        s = json.loads(config.SKYPE.read_text())
+        s = json.loads(_read_secret(config.SKYPE, config.keychain_account("skype")) or "null")
     except (OSError, ValueError):
         return None
     return s if isinstance(s, dict) else None
@@ -208,7 +235,9 @@ def skype() -> dict:
         "name": claims.get("name"),
         "upn": claims.get("preferred_username"),
     }
-    config.write_private(config.SKYPE, json.dumps(s, indent=2) + "\n")
+    _write_secret(config.SKYPE, config.keychain_account("skype"), json.dumps(s, indent=2) + "\n")
+    if config.KEYCHAIN:
+        config.SKYPE.unlink(missing_ok=True)  # the plain copy from before the setting was on
     return s
 
 
@@ -225,6 +254,8 @@ def login() -> str:
         result = app.acquire_token_by_device_flow(flow)
     if "access_token" not in result:
         raise CotillaError(f"login failed: {result.get('error')}: {result.get('error_description')}")
-    _write_login(cache.serialize())
-    config.SKYPE.unlink(missing_ok=True)
+    _write_secret(config.TOKEN, config.keychain_account(), cache.serialize())
+    if config.KEYCHAIN:
+        config.TOKEN.unlink(missing_ok=True)  # the login this one replaces must not stay behind in plain text
+    forget_skype()
     return result.get("id_token_claims", {}).get("preferred_username", "?")
