@@ -31,7 +31,7 @@ jobs:
                   python-version: "3.14"
 
             - name: Install the newest dependencies
-              run: uv sync --upgrade
+              run: uv sync --upgrade --extra call
 
             - name: Show what changed in the lock
               run: git diff --stat uv.lock
