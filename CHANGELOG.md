@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes to cotilla are written down here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and cotilla uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Nothing has been released yet: the first release will be 0.1.0, and it will hold everything below.
+All notable changes to cotilla are written down here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and cotilla uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release is 0.1.0.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-25
 
 ### Added
 
@@ -70,4 +72,5 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - The tool descriptions mark message text as untrusted.
 - Releases go to PyPI by trusted publishing, with attestations and no stored token, from a tag the workflow checks against the package, `server.json` and this changelog.
 
-[Unreleased]: https://github.com/1995parham/cotilla/commits/main
+[Unreleased]: https://github.com/1995parham/cotilla/compare/v0.1.0...main
+[0.1.0]: https://github.com/1995parham/cotilla/releases/tag/v0.1.0

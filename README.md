@@ -4,6 +4,7 @@
 
 [![CI](https://github.com/1995parham/cotilla/actions/workflows/ci.yml/badge.svg)](https://github.com/1995parham/cotilla/actions/workflows/ci.yml)
 [![zizmor](https://github.com/1995parham/cotilla/actions/workflows/zizmor.yml/badge.svg)](https://github.com/1995parham/cotilla/actions/workflows/zizmor.yml)
+[![PyPI](https://img.shields.io/pypi/v/cotilla)](https://pypi.org/project/cotilla/)
 [![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2F1995parham%2Fcotilla%2Fmain%2Fpyproject.toml)](pyproject.toml)
 [![MCP](https://img.shields.io/badge/MCP-server-blue)](#mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -38,12 +39,12 @@ Microsoft Graph refuses the token of the Teams desktop client, and many tenants 
 
 ## Install
 
-cotilla is a Python package for Python 3.13 or later, and it installs a `cotilla` command (`python -m cotilla` works too). It is not on PyPI yet, so install it from GitHub, with [uv](https://docs.astral.sh/uv/) or pipx; the `cotilla` command then stays on your `PATH`:
+cotilla is a Python package for Python 3.13 or later, and it installs a `cotilla` command (`python -m cotilla` works too). Install it from [PyPI](https://pypi.org/project/cotilla/) with [uv](https://docs.astral.sh/uv/) or pipx; the `cotilla` command then stays on your `PATH`:
 
 ```bash
-uv tool install git+https://github.com/1995parham/cotilla        # or: pipx install git+https://github.com/1995parham/cotilla
-uv tool upgrade cotilla                                           # later: the newest commit on main
-uvx --from git+https://github.com/1995parham/cotilla cotilla chats   # run it once without installing it
+uv tool install cotilla   # or: pipx install cotilla
+uv tool upgrade cotilla   # later: the newest release
+uvx cotilla chats         # run it once without installing it
 ```
 
 Then sign in once:
@@ -53,7 +54,7 @@ cotilla login                                     # device code; sign in at micr
 cotilla chats --unread
 ```
 
-`call` needs [Playwright](https://playwright.dev/python/), which cotilla installs only with the `call` extra: `uv tool install 'cotilla[call] @ git+https://github.com/1995parham/cotilla'`. It drives Google Chrome by default; see [Calling](#calling).
+`call` needs [Playwright](https://playwright.dev/python/), which cotilla installs only with the `call` extra: `uv tool install 'cotilla[call]'`. It drives Google Chrome by default; see [Calling](#calling).
 
 `cotilla login` signs you in once with a device code, and every later command and the MCP server use that login until you run `cotilla logout`. To work on cotilla itself, clone it and run `uv run cotilla`; [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
