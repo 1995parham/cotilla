@@ -4,6 +4,10 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `rename`, which sets the name of a group or meeting chat; a dry run until `--yes`, and an MCP tool approved like every write.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

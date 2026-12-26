@@ -1257,6 +1257,24 @@ def op_picture(
     return {"dryRun": False, **out, "url": url}
 
 
+def op_rename(chat: str, name: str, yes: bool = False, confirm: str | None = None) -> dict:
+    """Set the name of a group or meeting chat. Everyone sees it: a dry run unless yes; see op_send."""
+    name = " ".join(name.split())
+    if not name:
+        raise CotillaError("the new name is empty")
+    t = Teams()
+    x = target_of(t, chat)
+    if x["kind"] not in {"group", "meeting"}:
+        raise CotillaError(f"only a group or a meeting chat has a name to change, not a {x['kind']}")
+    out = {"chat": x["id"], "title": x["title"], "kind": x["kind"], "name": name}
+    token = confirm_token("rename", x["id"], name)
+    if not yes:
+        return {"dryRun": True, **out, "confirm": token}
+    check_confirm(confirm, token)
+    t.set_topic(x["id"], name)
+    return {"dryRun": False, **out}
+
+
 def op_groups() -> dict[str, list[str]]:
     return load_groups()
 

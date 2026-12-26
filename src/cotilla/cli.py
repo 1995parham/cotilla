@@ -43,6 +43,7 @@ from cotilla.ops import (
     op_picture,
     op_react,
     op_read,
+    op_rename,
     op_replies,
     op_search,
     op_section,
@@ -328,6 +329,12 @@ def _picture(args: argparse.Namespace) -> None:
     print(f"DRY RUN — would set {line}\n\nre-run with --yes" if r["dryRun"] else f"set {line}")
 
 
+def _rename(args: argparse.Namespace) -> None:
+    r = op_rename(args.chat, args.name, args.yes)
+    line = f"{named(r, 'chat')} -> {r['name']}"
+    print(f"DRY RUN — would rename {line}\n\nre-run with --yes" if r["dryRun"] else f"renamed {line}")
+
+
 def _read(args: argparse.Namespace) -> None:
     r = op_read(args.chat, args.until, args.unread)
     verb = "marked unread" if args.unread else "marked read"
@@ -429,6 +436,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "delete": _delete,
     "open-chat": _open_chat,
     "picture": _picture,
+    "rename": _rename,
     "read": _read,
     "section": _section,
     "notify": _notify,
@@ -555,6 +563,10 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s = sub.add_parser("picture", help="set a group chat's picture (dry run without --yes)")
     s.add_argument("--chat", required=True)
     s.add_argument("--file", required=True, help="PNG or JPEG")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("rename", help="set the name of a group or meeting chat (dry run without --yes)")
+    s.add_argument("--chat", required=True)
+    s.add_argument("--name", required=True, help="the new name")
     s.add_argument("--yes", action="store_true")
     reads("groups", "the broadcast groups and their chats")
     s = sub.add_parser("broadcast", help="send one message to every chat of a group (dry run without --yes)")

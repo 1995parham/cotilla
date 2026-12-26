@@ -227,6 +227,18 @@ def test_picture(monkeypatch, capsys, dry, shown):
     assert out(monkeypatch, capsys, ["picture", "--chat", "alerts-prod", "--file", "a.png"], picture=r) == shown
 
 
+@pytest.mark.parametrize(
+    ("dry", "shown"),
+    [
+        (True, "DRY RUN — would rename alerts-prod (19:prod@thread.v2) -> Alerts\n\nre-run with --yes\n"),
+        (False, "renamed alerts-prod (19:prod@thread.v2) -> Alerts\n"),
+    ],
+)
+def test_rename(monkeypatch, capsys, dry, shown):
+    r = {"dryRun": dry, "chat": "19:prod@thread.v2", "title": "alerts-prod", "name": "Alerts"}
+    assert out(monkeypatch, capsys, ["rename", "--chat", "alerts-prod", "--name", "Alerts"], rename=r) == shown
+
+
 def test_open_chat(monkeypatch, capsys):
     chat = "19:me_00000000-0000-4000-8000-000000000001@unq.gbl.spaces"
     done = {"dryRun": False, "user": "8:orgid:x", "id": chat}

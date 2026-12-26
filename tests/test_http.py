@@ -465,6 +465,12 @@ def test_channel_notify_without_nss_raises(teams, http, scoped):
     assert scoped == []
 
 
+def test_set_topic(teams, http):
+    http.put(f"{CHAT}/v1/threads/19%3Aalerts-prod%40thread.v2/properties")
+    teams.set_topic("19:alerts-prod@thread.v2", "Alerts")
+    assert json.loads(http.calls[0].request.body) == {"topic": "Alerts"}
+
+
 def test_set_picture_points_at_the_ams_url(teams, http):
     http.put(f"{CHAT}/v1/threads/19%3Aalerts-prod%40thread.v2/properties")
     teams.set_picture("19:alerts-prod@thread.v2", f"{AMS}/x/views/avatar_fullsize")

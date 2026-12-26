@@ -295,6 +295,14 @@ class Teams:
             json={"picture": f"URL@{url}"},
         )
 
+    def set_topic(self, conv: str, name: str) -> None:
+        self.call(
+            "PUT",
+            f"/v1/threads/{quote(conv, safe='')}/properties",
+            params={"name": "topic"},
+            json={"topic": name},
+        )
+
     # AMS: inline images and group pictures
 
     def ams_upload(self, conv: str, data: bytes, ctype: str, kind: str, content: str, view: str) -> str:

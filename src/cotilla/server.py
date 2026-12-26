@@ -40,6 +40,7 @@ from cotilla.ops import (
     op_picture,
     op_react,
     op_read,
+    op_rename,
     op_replies,
     op_search,
     op_section,
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
 INSTRUCTIONS = """\
 These tools act on the user's own Microsoft Teams account: what they send appears as the user.
 
-- `send`, `broadcast`, `react`, `edit`, `delete`, `picture`, `open_chat`, `show_channel`, `leave`
+- `send`, `broadcast`, `react`, `edit`, `delete`, `picture`, `rename`, `open_chat`, `show_channel`, `leave`
   and `call` are DRY RUNS unless `yes` is true. Show the user the recipient and the exact text (or the message and the
   reaction, and who an @[Name] mention notifies) from the preview, and call again with
   `yes: true` and the preview's `confirm` token only after they agree. The call is refused when
@@ -494,6 +495,18 @@ def _add_writes(server: "MCPServer") -> None:
         question = f"Set the picture of {_shown(r['title'], r['chat'])} to {file}?"
         token = await _approve(ctx, question, r, confirm)
         return await _off_loop(op_picture, chat, file, True, confirm=token, upload_dir=root)
+
+    @server.tool(annotations=ow)
+    @_surface_async
+    async def rename(chat: str, name: str, ctx: Context, yes: bool = False, confirm: str | None = None) -> dict:
+        """Set the name of a group or meeting chat; an untitled one is given by its id.
+        Everyone in the chat sees it: a dry run unless yes is true; pass the preview's `confirm` back with yes."""
+        r = await _off_loop(op_rename, chat, name, False)
+        if not yes:
+            return r
+        question = f"Rename {_shown(r['title'], r['chat'])} to {r['name']}?"
+        token = await _approve(ctx, question, r, confirm)
+        return await _off_loop(op_rename, chat, name, True, confirm=token)
 
     @server.tool(annotations=ow)
     @_surface_async

@@ -204,6 +204,7 @@ def test_every_write_asks_before_it_acts(chats, name, arguments, question):
         ("open_chat", {"user": "00000000-0000-4000-8000-000000000002"}),
         ("show_channel", {"chats": [PROD]}),
         ("leave", {"chats": [PROD]}),
+        ("rename", {"chat": "alerts-prod", "name": "Alerts"}),
     ],
 )
 def test_every_write_needs_the_token(chats, name, arguments):
@@ -232,6 +233,14 @@ def test_picture_asks_before_it_acts(chats, world):
     assert not result.is_error, text(result)
     assert answers.questions == [f"Set the picture of alerts-prod ({PROD}) to {world['picture']}?"]
     assert [c[0] for c in chats.calls] == ["ams_upload", "set_picture"]
+
+
+def test_rename_asks_before_it_acts(chats):
+    answers = Answers("accept")
+    result = call("rename", {"chat": "alerts-prod", "name": "Alerts", "yes": True}, answers, mode="legacy")
+    assert not result.is_error, text(result)
+    assert answers.questions == [f"Rename alerts-prod ({PROD}) to Alerts?"]
+    assert chats.calls == [("set_topic", PROD, "Alerts")]
 
 
 @pytest.mark.usefixtures("world")

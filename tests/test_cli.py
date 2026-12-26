@@ -51,6 +51,7 @@ MINIMAL = {
     "delete": ["--chat", "x", "--message", "1"],
     "open-chat": ["--user", "x"],
     "picture": ["--chat", "x", "--file", "a.png"],
+    "rename": ["--chat", "x", "--name", "y"],
 }
 READS = [
     "whoami",
@@ -77,7 +78,7 @@ def test_every_command_parses(cmd):
     assert args.cmd == cmd
 
 
-@pytest.mark.parametrize("cmd", ["send", "broadcast", "react", "picture", "edit", "delete", "call"])
+@pytest.mark.parametrize("cmd", ["send", "broadcast", "react", "picture", "rename", "edit", "delete", "call"])
 def test_writes_to_people_are_dry_runs_by_default(cmd):
     args = cli.build_parser().parse_args([cmd, *MINIMAL[cmd]])
     assert args.yes is False
@@ -130,13 +131,14 @@ def test_mcp_tools():
         "delete",
         "open_chat",
         "picture",
+        "rename",
         "call",
     }
     send = next(t for t in tools if t.name == "send")
     assert send.input_schema["properties"]["yes"]["default"] is False
     broadcast = next(t for t in tools if t.name == "broadcast")
     assert broadcast.input_schema["properties"]["yes"]["default"] is False
-    for name in ("react", "picture"):
+    for name in ("react", "picture", "rename"):
         tool = next(t for t in tools if t.name == name)
         assert tool.input_schema["properties"]["yes"]["default"] is False
 

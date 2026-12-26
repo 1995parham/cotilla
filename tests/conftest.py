@@ -220,6 +220,9 @@ class RecordingTeams:
     def set_picture(self, conv: str, url: str) -> None:
         self.calls.append(("set_picture", conv, url))
 
+    def set_topic(self, conv: str, name: str) -> None:
+        self.calls.append(("set_topic", conv, name))
+
     def ams_upload(self, conv: str, data: bytes, ctype: str, kind: str, content: str, view: str) -> str:
         self.calls.append(("ams_upload", conv, ctype, kind))
         return f"https://ams.example/{kind}/{view}"

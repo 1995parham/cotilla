@@ -42,6 +42,7 @@ WRITES = {
     "send": lambda image: ops.op_send("alerts-prod", "hi", images=[image]),
     "react": lambda _image: ops.op_react("alerts-prod", "1"),
     "picture": lambda image: ops.op_picture("alerts-prod", image),
+    "rename": lambda _image: ops.op_rename("alerts-prod", "Alerts"),
 }
 
 
@@ -65,6 +66,28 @@ def test_picture_uploads_then_sets(chats, image):
         ("ams_upload", PROD, "image/png", "avatar/group"),
         ("set_picture", PROD, "https://ams.example/avatar/group/avatar_fullsize"),
     ]
+
+
+def test_rename_sets_the_topic(chats):
+    r = ops.op_rename("alerts-prod", " Alerts \n Prod ", yes=True)
+    assert (r["title"], r["name"]) == ("alerts-prod", "Alerts Prod")
+    assert chats.calls == [("set_topic", PROD, "Alerts Prod")]
+
+
+def test_rename_refuses_an_empty_name_and_a_channel(chats):
+    with pytest.raises(CotillaError, match="empty"):
+        ops.op_rename("alerts-prod", "  ", yes=True)
+    chats._conversations = [{"id": "19:c@thread.tacv2", "threadProperties": {"topic": "General"}}]
+    with pytest.raises(CotillaError, match="not a channel"):
+        ops.op_rename("General", "Alerts", yes=True)
+    assert chats.calls == []
+
+
+def test_confirm_binds_the_new_name(chats):
+    token = ops.op_rename("alerts-prod", "Alerts")["confirm"]
+    with pytest.raises(CotillaError, match="changed since the preview"):
+        ops.op_rename("alerts-prod", "Other", yes=True, confirm=token)
+    assert chats.calls == []
 
 
 def test_react_sends_the_reaction(chats):
