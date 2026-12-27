@@ -4,6 +4,8 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - `listen`, which waits for new messages in the chats you name and prints each once; `--after <message id>` starts from the message you sent, and the exit status is 3 when nobody answered in time. Also a read-only MCP tool.
@@ -94,5 +96,6 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 - The tool descriptions mark message text as untrusted.
 - Releases go to PyPI by trusted publishing, with attestations and no stored token, from a tag the workflow checks against the package, `server.json` and this changelog.
 
-[Unreleased]: https://github.com/1995parham/cotilla/compare/v0.1.0...main
+[Unreleased]: https://github.com/1995parham/cotilla/compare/v0.2.0...main
+[0.2.0]: https://github.com/1995parham/cotilla/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/1995parham/cotilla/releases/tag/v0.1.0

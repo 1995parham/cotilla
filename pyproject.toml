@@ -1,6 +1,6 @@
 [project]
 name = "cotilla"
-version = "0.1.0"
+version = "0.2.0"
 description = "Your Microsoft Teams, read and kept in order from a terminal or an AI agent (CLI + MCP server)"
 readme = "README.md"
 requires-python = ">=3.13"
