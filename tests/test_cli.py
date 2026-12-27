@@ -52,6 +52,10 @@ MINIMAL = {
     "open-chat": ["--user", "x"],
     "picture": ["--chat", "x", "--file", "a.png"],
     "rename": ["--chat", "x", "--name", "y"],
+    "listen": ["--chat", "x"],
+    "members": ["--chat", "x"],
+    "export": ["--chat", "x", "--out", "y"],
+    "index": [],
 }
 READS = [
     "whoami",
@@ -115,6 +119,8 @@ def test_mcp_tools():
         "calendar",
         "catchup",
         "search",
+        "listen",
+        "members",
         "sections",
         "channels",
         "send",

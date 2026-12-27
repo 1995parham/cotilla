@@ -12,8 +12,19 @@ import requests
 
 import cotilla
 from cotilla import config
+from cotilla.archive import (
+    FORMATS,
+    INDEX_DAYS,
+    delete_index,
+    index_path,
+    op_export,
+    op_index,
+    op_search_index,
+    op_unindex,
+)
 from cotilla.auth import forget_login, forget_skype, login
 from cotilla.errors import CotillaError
+from cotilla.listen import EVERY, listen
 from cotilla.ops import (
     ACTIVITIES,
     CALENDAR_DAYS,
@@ -21,6 +32,7 @@ from cotilla.ops import (
     CALLS_HOURS,
     MENTIONS_ONLY,
     NOTIFY,
+    SEARCH_DAYS,
     op_alias,
     op_broadcast,
     op_calendar,
@@ -37,6 +49,7 @@ from cotilla.ops import (
     op_history,
     op_image,
     op_leave,
+    op_members,
     op_mentions,
     op_notify,
     op_open_chat,
@@ -111,6 +124,8 @@ def _logout(_args: argparse.Namespace) -> None:
     finally:
         forget_skype()  # also when the login could not be deleted
     print("removed the token caches and the name cache")
+    if index_path().exists():
+        print("the search index stays, with the text of your messages: `cotilla index --delete` removes it")
 
 
 def _mcp(_args: argparse.Namespace) -> None:
@@ -183,7 +198,62 @@ def print_search(found: dict) -> None:
 
 
 def _search(args: argparse.Namespace) -> None:
-    emit(op_search(args.query, args.days, args.chats, args.limit, args.full), args.json, print_search)
+    if args.local:
+        found = op_search_index(args.query, args.days, args.limit, args.full)
+    else:
+        found = op_search(args.query, args.days or SEARCH_DAYS, args.chats, args.limit, args.full)
+    emit(found, args.json, print_search)
+
+
+LISTEN_TIMED_OUT = 3  # the exit status of a listen whose --timeout ran out before --count messages came
+
+
+def _listen(args: argparse.Namespace) -> None:
+    got = 0
+    for batch in listen(args.chat, args.count, args.timeout, args.after, args.incoming, args.every):
+        got += len(batch)
+        for m in batch:
+            if args.json:
+                print(json.dumps(m, ensure_ascii=False), flush=True)
+            else:
+                print(f"{m['chat'] or m['chatId']}:")
+                print_messages({"messages": [m]})
+                sys.stdout.flush()
+    if args.count is not None and got < args.count:
+        print(f"cotilla: {got} of {args.count} messages came in {args.timeout:g} seconds", file=sys.stderr)
+        sys.exit(LISTEN_TIMED_OUT)
+
+
+def print_members(found: dict) -> None:
+    for m in found["members"]:
+        print(f"{m['name'] or '(no name known)'}{' (you)' if m['me'] else ''}  {m['mri']}")
+    if found["partial"]:
+        print("a channel lists only some of its team's members", file=sys.stderr)
+
+
+def _members(args: argparse.Namespace) -> None:
+    emit(op_members(args.chat), args.json, print_members)
+
+
+def _export(args: argparse.Namespace) -> None:
+    done = op_export(args.chat, Path(args.out), args.format, args.since, args.until, args.force)
+    emit(done, args.json, lambda r: print(f"exported {r['messages']} messages of {r['chat']} to {r['path']}"))
+
+
+def print_index(done: dict) -> None:
+    for x in done["chats"]:
+        print(f"{x['chat']}: {x['messages']} messages, {x['new']} new")
+    for x in done["skipped"]:
+        print(f"skipped {x['chat']}: {x['error']}", file=sys.stderr)
+
+
+def _index(args: argparse.Namespace) -> None:
+    if args.delete:
+        print("deleted the search index" if delete_index() else "there is no search index")
+    elif args.drop:
+        emit(op_unindex(args.drop), args.json, lambda gone: print_lines([f"removed {x}" for x in gone]))
+    else:
+        emit(op_index(args.chat, args.days), args.json, print_index)
 
 
 def print_mentions(found: dict) -> None:
@@ -439,6 +509,10 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "image": _image,
     "replies": _replies,
     "search": _search,
+    "listen": _listen,
+    "members": _members,
+    "export": _export,
+    "index": _index,
     "mentions": _mentions,
     "calls": _calls,
     "calendar": _calendar,
@@ -521,10 +595,33 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one declaratio
     s.add_argument("--out", default=".", help="the folder to save them in (default: the current one)")
     s = reads("search", "substring search over recently active conversations")
     s.add_argument("--query", required=True)
-    s.add_argument("--days", type=int, default=14)
+    s.add_argument("--local", action="store_true", help="search the index on this disk (see index), not Teams")
+    s.add_argument("--days", type=int, help=f"how far back (default {SEARCH_DAYS}; with --local, the whole index)")
     s.add_argument("--chats", type=int, default=50, help="how many recent conversations to scan")
     s.add_argument("--limit", type=int, default=30, help="the newest matches to show (default 30)")
     s.add_argument("--full", action="store_true", help="the whole message of each hit, not a snippet")
+    s = reads("listen", "wait for new messages and print each as it arrives")
+    s.add_argument("--chat", action="append", required=True, help="id, alias or title substring; repeatable")
+    s.add_argument("--count", type=int, help="stop after this many messages")
+    s.add_argument("--timeout", type=float, help="stop after this many seconds (status 3 when --count did not come)")
+    s.add_argument("--after", help="start from this message id, so nothing since it is lost (one chat)")
+    s.add_argument("--incoming", action="store_true", help="leave out your own messages")
+    s.add_argument("--every", type=float, default=EVERY, help=f"seconds between two reads (default {EVERY:g})")
+    s = reads("members", "who is in a chat")
+    s.add_argument("--chat", required=True, help="id, alias or title substring")
+    s = reads("export", "save a whole conversation to a file")
+    s.add_argument("--chat", required=True, help="id, alias or title substring")
+    s.add_argument("--out", required=True, help="the file to write")
+    s.add_argument("--format", choices=FORMATS, default="jsonl", help="JSON Lines (default) or Markdown")
+    s.add_argument("--since", help="ISO date, e.g. 2026-10-01")
+    s.add_argument("--until", help="ISO date or time")
+    s.add_argument("--force", action="store_true", help="replace the file when it exists")
+    s = reads("index", "keep the text of chats on this disk, for search --local; alone, update every indexed chat")
+    what = s.add_mutually_exclusive_group()
+    what.add_argument("--chat", action="append", help="add this chat; repeatable")
+    what.add_argument("--drop", action="append", metavar="CHAT", help="remove this chat from the index; repeatable")
+    what.add_argument("--delete", action="store_true", help="delete the whole index")
+    s.add_argument("--days", type=int, help=f"how far back to read (default {INDEX_DAYS} for a new chat)")
     s = reads("mentions", "who mentioned you (the activity feed with COTILLA_EXPERIMENTAL)")
     s.add_argument("--days", type=int, default=7)
     s.add_argument("--chats", type=int, default=50, help="how many recent conversations to scan without the feed")

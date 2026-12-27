@@ -6,6 +6,11 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 
 ### Added
 
+- `listen`, which waits for new messages in the chats you name and prints each once; `--after <message id>` starts from the message you sent, and the exit status is 3 when nobody answered in time. Also a read-only MCP tool.
+- `members`, who is in a chat, by name. Also a read-only MCP tool.
+- `export`, which saves a whole conversation as JSON Lines or Markdown.
+- `index` and `search --local`, a search index of the chats you name, on your disk, so old messages are found at once. Nothing is stored until you run `index --chat`.
+- MCP prompts (`triage`, `summarize`, `waiting_on_me`, `reply`) and resources (`teams://unread`, `teams://mentions`, `teams://waiting`, `teams://calendar`, `teams://chat/{chat}`).
 - `rename`, which sets the name of a group or meeting chat; a dry run until `--yes`, and an MCP tool approved like every write.
 - The server also asks you before a write when the MCP client speaks the protocol of 2026-07-28. It fell back to the `confirm` token there.
 

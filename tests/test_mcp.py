@@ -87,7 +87,7 @@ def test_a_wrapped_tool_keeps_its_schema():
 def test_search_tool_schema_has_limit():
     tools = {t.name: t for t in asyncio.run(server.build_server().list_tools())}
     props = tools["search"].input_schema["properties"]
-    assert set(props) == {"query", "days", "chats", "limit", "full"}
+    assert set(props) == {"query", "days", "chats", "limit", "full", "local"}
     assert props["limit"]["default"] == 30
     assert props["full"]["default"] is False
     assert "limit" in (tools["search"].description or "")
@@ -118,6 +118,8 @@ TOOL_CALLS = {
     "calls": ({"hours": 2, "ended": True}, (2, 50, True)),
     "calendar": ({"day": "2026-12-08", "days": 2}, ("2026-12-08", 2)),
     "search": ({"query": "disk", "limit": 10, "full": True}, ("disk", 14, 50, 10, True)),
+    "members": ({"chat": "alerts-prod"}, ("alerts-prod",)),
+    "listen": ({"chats": ["x"], "timeout": 900, "after": "5"}, (["x"], 1, 300, "5")),
     "sections": ({"with_chats": True}, (None, True)),
     "channels": ({"team": "Acme"}, ("Acme",)),
     "send": (
@@ -155,6 +157,8 @@ RETURNS = {
             "get",
             "replies",
             "history",
+            "members",
+            "listen",
             "send",
             "react",
             "edit",
@@ -200,6 +204,8 @@ def test_readonly_registers_no_write_tools(monkeypatch):
     assert {t.name for t in tools} == {
         "whoami",
         "chats",
+        "listen",
+        "members",
         "waiting",
         "history",
         "get",
@@ -224,6 +230,8 @@ def test_every_tool_left_out_of_readonly_is_marked_as_a_write():
     assert reads == {
         "whoami",
         "chats",
+        "listen",
+        "members",
         "waiting",
         "history",
         "get",

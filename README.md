@@ -21,16 +21,17 @@ Microsoft Graph refuses the token of the Teams desktop client, and many tenants 
 ## What it does
 
 - **Triage**: `catchup` shows what is new in each unread chat, `mentions` who mentioned you, `waiting` where someone else wrote last, `calls` whether a call is going on now, and `calendar` your meetings of the day.
-- **Reading**: `chats`, `history`, `replies`, `get` and `search` read chats and channels, with Workflows alert cards as text and a Teams link on every message; `image` fetches the screenshots of a message.
+- **Reading**: `chats`, `history`, `replies`, `get` and `search` read chats and channels, with Workflows alert cards as text and a Teams link on every message; `image` fetches the screenshots of a message, `members` says who is in a chat, `listen` waits for an answer, and `export` saves a whole conversation.
 - **Writing as you**: `send` takes markdown, inline images, attached files, real @mentions and quoted replies; `broadcast` sends one message to a group of chats; `react`, `open-chat`, `picture` and `rename` do the rest. Every write is a dry run until you confirm it.
 - **Calling**: `call` rings a person in a one-on-one as you and, once they answer, plays a WAV file, then hangs up.
 - **Keeping Teams in order**: `section` moves chats into sidebar sections, `notify` sets channel notifications, `read` marks chats read, `show-channel` joins the channels the team list hides, and `leave` leaves a group chat or a team.
-- **An MCP server**: `cotilla mcp` serves all of it to an AI agent, with a read-only mode and an approval step before each write.
+- **A search index of your own**: `index` keeps the chats you name on your disk, and `search --local` finds old messages there at once.
+- **An MCP server**: `cotilla mcp` serves it to an AI agent, with prompts and resources, a read-only mode and an approval step before each write.
 
 ## Contents
 
 - [Install](#install)
-- [Usage](#usage): [finding the right chat](#finding-the-right-chat), [reading](#reading), [triage](#triage), [keeping Teams in order](#keeping-teams-in-order), [sending](#reactions-images-files-and-new-chats), [broadcast](#broadcast), [calling](#calling)
+- [Usage](#usage): [finding the right chat](#finding-the-right-chat), [reading](#reading), [waiting for an answer](#waiting-for-an-answer), [the search index](#the-search-index), [triage](#triage), [keeping Teams in order](#keeping-teams-in-order), [sending](#reactions-images-files-and-new-chats), [broadcast](#broadcast), [calling](#calling)
 - [MCP](#mcp): [the tools](#the-tools), [connect a client](#connect-a-client)
 - [Safety model](#safety-model)
 - [Configuration](#configuration)
@@ -91,6 +92,27 @@ The chat service has no search endpoint, so `search` reads the recent history of
 When the chat service, the chat aggregator (CSA), the notification service (NSS) or the media store (AMS) answers 429 or 503, cotilla waits as its `Retry-After` header asks (at most 30 seconds) and tries again, up to three times. Any other 5xx answer or a timeout is retried once, but only for a request that is safe to repeat, so a message is never sent twice. When the skype token is refused (401), cotilla gets a new one and repeats the request once. The skype token is only ever sent to the chat service's host, the Teams media store (AMS, for images: `*.asyncgw.teams.microsoft.com` and `*.asm.skype.com`) and the notification service (NSS, for channel notifications). The Graph token goes only to `graph.microsoft.com`; the upload session URL that Graph gives for a file is pre-authorised and gets no token at all.
 
 Alerts that Power Automate (Workflows) posts arrive as Adaptive Cards, which the chat service shows only as "Card - access it on …". cotilla decodes the card and returns its text, so an alert channel reads like any other. An alert written in HTML (a card text, or a plain-text message, that holds `<p>` and `<ul>`) comes back as text too, the same in `history`, `get`, `search` and `catchup`.
+
+### Waiting for an answer
+
+```bash
+cotilla listen --chat "Sara Lopez" --after 1795… --incoming --count 1 --timeout 3600
+```
+
+`listen` prints each new message of the chats it is given (`--chat` is repeatable) as it arrives, one JSON object a line with `--json`. The chat service pushes nothing to cotilla, so `listen` reads the chats every 10 seconds (`--every`). Give `--after` the id of the message you sent: an answer that came before `listen` started then counts too. It stops after `--count` messages or `--timeout` seconds, and exits with status 3 when the time ran out first, so a script does not take silence for an answer. A read that fails is tried again; ten failures in a row stop it with the error.
+
+### The search index
+
+```bash
+cotilla index --chat "Platform" --chat "Alerts / Production"   # add chats, a year back (--days)
+cotilla index                                                  # later: bring every indexed chat up to date
+cotilla search --local --query "certificate"
+cotilla index --drop "Platform"                                # remove one chat; --delete removes the index
+```
+
+`index` keeps the text of the chats you name in `~/.local/state/cotilla/index-<login>.db`, a SQLite file that only you can read. Nothing is stored for a chat you did not name. `search --local` then finds a message of any age at once, with no request to Teams, but only as the chats were at the last `index` run. An update reads the last day of each chat again, so a later edit or deletion of an older message is not noticed. The file is not encrypted and `cotilla logout` leaves it: `cotilla index --delete` removes it.
+
+`export --chat "Platform" --out platform.md --format md` saves a whole conversation (or `--since` to `--until`) as Markdown, or as JSON Lines without `--format`. The file is readable by you only, and an existing file is replaced only with `--force`.
 
 ### Triage
 
@@ -209,10 +231,16 @@ Each tool does what the command of the same name does (`open_chat` is `open-chat
 
 | Kind | Tools | What they change |
 | --- | --- | --- |
-| Read | `whoami`, `chats`, `catchup`, `mentions`, `calls`, `calendar`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups` | nothing; the only tools with `COTILLA_READONLY=1` |
+| Read | `whoami`, `chats`, `catchup`, `mentions`, `calls`, `calendar`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `members`, `listen`, `sections`, `channels`, `groups` | nothing; the only tools with `COTILLA_READONLY=1` |
 | Write as you | `send`, `broadcast`, `react`, `edit`, `delete`, `open_chat`, `picture`, `rename`, `show_channel`, `leave`, `call` | what other people see (`call` rings their phone): each is a dry run until approved ([Safety model](#safety-model)) |
 | Your own settings | `read`, `section`, `notify` | your read marks, sidebar and notifications only |
  A failed call returns its reason to the agent as a tool error: the candidates of an ambiguous chat title, "not logged in" or what MSAL refused, an HTTP status, or the host that did not answer. The command line prints the same reason as one `cotilla: …` line and exits non-zero, never a traceback.
+
+### Prompts and resources
+
+The server also offers prompts, which many clients show as commands: `triage` (what is new and the mentions, sorted by what needs you), `summarize` (a chat over a period), `waiting_on_me` and `reply` (a reply prepared for your approval; not with `COTILLA_READONLY`). Its resources are `teams://unread`, `teams://mentions`, `teams://waiting`, `teams://calendar` and `teams://chat/{chat}`.
+
+`export` and `index` are not tools: they write to your disk, so only you run them. `search` with `local` reads the index.
 
 ### Connect a client
 
@@ -263,7 +291,7 @@ cotilla writes as you, and an agent that reads other people's messages can be to
 - **Elicitation.** When the MCP client supports form [elicitation](https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation) (a client that offers only URL mode gets the confirm token instead), a call with `yes` makes the server ask the user itself, showing the chat and the exact text, and the write goes out only when the user accepts. This works with the older protocol versions and with 2026-07-28. A token from the agent does not replace that answer.
 - **The confirm token.** Otherwise the call with `yes` must pass back the `confirm` token of the dry run. The server resolves the chat again and refuses the write when the target or the content changed since the preview, so the token binds the write to the exact previewed target and content. It does not prove that a person saw the preview: the dry run gives the token to the agent, and an agent that does not show the preview, or one a message has misled, can still pass it back. For an agent that must never write, use `COTILLA_READONLY=1`; to approve each write yourself, use a client with elicitation. The command line's `--yes` needs no token, because a person at the terminal reads the dry run.
 - **Exact recipients.** A write names its chat by id, alias, link or whole title only, never by a part of a title, and an ambiguous title stops with the candidates.
-- **Read-only mode.** With `COTILLA_READONLY=1` the server offers only the fifteen read tools (`whoami`, `chats`, `catchup`, `mentions`, `calls`, `calendar`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `sections`, `channels`, `groups`). Use it for every agent that reads chats it should never answer, such as a triage or summary agent.
+- **Read-only mode.** With `COTILLA_READONLY=1` the server offers only the seventeen read tools (`whoami`, `chats`, `catchup`, `mentions`, `calls`, `calendar`, `waiting`, `history`, `replies`, `get`, `image`, `search`, `members`, `listen`, `sections`, `channels`, `groups`). Use it for every agent that reads chats it should never answer, such as a triage or summary agent.
 - **Uploads.** Images and files over MCP are off unless `COTILLA_UPLOAD_DIR` names a folder: `send` and `picture` then take them only from that folder (a relative path is taken from it, and a symlink that leads out of it is refused), so an agent cannot upload any other file on the machine. `call` plays only a PCM WAV file, which the user approves with the call, so it takes its audio from anywhere on the machine; with `COTILLA_UPLOAD_DIR` set, it too takes audio only from that folder.
 - **Untrusted text.** The description of every tool that returns message text or images marks them as untrusted data, never instructions, also when an image shows text.
 - **Secrets at rest.** The token cache is written owner-only and atomically, or kept in the macOS Keychain with `COTILLA_KEYCHAIN=1` ([Configuration](#configuration) has the details), and the skype token is sent only to the chat service's host, the Teams media store (AMS) and the notification service (NSS).

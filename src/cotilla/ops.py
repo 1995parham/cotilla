@@ -68,6 +68,7 @@ MAX_IMAGE = 10 * 2**20  # bytes: a larger image is refused before it is read
 MAX_FILE = 100 * 2**20  # bytes: a larger file is refused before it is read
 IMAGE_HEAD = 2**20  # what a dry run keeps of an image or a file to learn its type and size
 HISTORY_SCAN, HISTORY_FLOOR = 10, 1000  # history reads at most this many raw messages per one it keeps
+SEARCH_DAYS = 14  # how far back search reads by default
 SEARCH_DEPTH = 1000  # search reads at most this many of each chat's newest messages
 SEARCH_PER_CHAT = 5  # the least number of hits search keeps from one chat
 
@@ -497,7 +498,7 @@ def compact_hit(hit: dict, query: str) -> dict:
     return {**{k: hit[k] for k in keys}, "snippet": snippet(hit["text"], query)}
 
 
-def op_search(query: str, days: int = 14, chats: int = 50, limit: int = 30, full: bool = False) -> dict:
+def op_search(query: str, days: int = SEARCH_DAYS, chats: int = 50, limit: int = 30, full: bool = False) -> dict:
     """The chat service has no search endpoint: scan the history of recently active conversations.
 
     {"hits", "total", "truncated", "skipped"}. `hits` are the newest `limit` matches, newest first,
@@ -961,6 +962,28 @@ def op_send(
         props["files"] = json.dumps([t.share_file(Path(p).name, data) for p, data, _, _ in docs])
     t.send(target, content, props=props or None)
     return {"dryRun": False, **out}
+
+
+def op_members(chat: str) -> dict:
+    """{"id", "title", "partial", "members"}: who is in a conversation, by name, as {name, mri, me}.
+
+    The chat service lists ids only. A name comes from the name cache or from the newest MENTION_PAGE
+    messages of the chat, and is None for a person who wrote in no message cotilla read. A channel's
+    thread lists only a few of its team's members, which `partial` says.
+    """
+    t = Teams()
+    x = find_chat(t, chat)
+    me = t.sk.get("me")
+    mris = t.members(x["id"])
+    names = load_names()
+    if any(m != me and m not in names for m in mris):
+        names |= remember(list(islice(t.pages(x["id"], None), MENTION_PAGE)), me)
+    called = sorted(
+        ((t.sk.get("name") if m == me else names.get(m), m) for m in mris),
+        key=lambda x: (x[0] is None, (x[0] or "").casefold()),
+    )
+    rows = [{"name": name, "mri": m, "me": m == me} for name, m in called]
+    return {"id": x["id"], "title": x["title"], "partial": x["kind"] == "channel", "members": rows}
 
 
 def quotable(t: Teams, x: dict, message: str) -> dict:
