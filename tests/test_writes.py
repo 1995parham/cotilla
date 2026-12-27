@@ -266,6 +266,29 @@ def test_leave_takes_any_channel_as_its_team_once(team):
     assert team.calls == [("leave", GENERAL)]
 
 
+def test_leave_reports_each_chat_when_one_fails(team, monkeypatch):
+    def leave(conv):
+        if conv == PROD:
+            raise CotillaError("HTTP 403")
+        team.calls.append(("leave", conv))
+
+    monkeypatch.setattr(team, "leave", leave)
+    r = ops.op_leave(["alerts-prod", GENERAL], yes=True)
+    assert [x.get("error") for x in r["left"]] == ["HTTP 403", None]
+    assert team.calls == [("leave", GENERAL)]
+
+
+def test_show_channel_reports_each_channel_when_one_fails(team, monkeypatch):
+    def call(_method, path, **_kw):
+        if "hidden" in path:
+            raise CotillaError("HTTP 403")
+        return {}
+
+    monkeypatch.setattr(team, "call", call)
+    r = ops.op_show_channel([HIDDEN, GENERAL], yes=True)
+    assert [x.get("error") for x in r["channels"]] == ["HTTP 403", None]
+
+
 def test_leave_refuses_a_one_on_one(team):
     with pytest.raises(CotillaError, match="oneOnOne conversation, which cannot be left"):
         ops.op_leave(["19:me_x@unq.gbl.spaces"], yes=True)

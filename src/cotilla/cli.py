@@ -56,6 +56,7 @@ from cotilla.ops import (
 from cotilla.server import build_server
 from cotilla.text import (
     IMAGE_EXT,
+    kept_text,
     when,
 )
 
@@ -265,6 +266,8 @@ def _broadcast(args: argparse.Namespace) -> None:
     r = op_broadcast(args.group, text, args.yes, args.subject, args.html)
     for x in r["targets"]:
         state = "error: " + x["error"] if x.get("error") else ("sent" if x.get("sent") else "would send")
+        if x.get("sameAs"):
+            state = f"the same chat as {x['sameAs']}, which gets it once"
         print(f"  {x['ref']}  {x['id'] or ''}  {state}")
     if r["dryRun"]:
         head = f"{r['group']}, subject {r['subject']!r}:{notified(r)}"
@@ -309,6 +312,8 @@ def _react(args: argparse.Namespace) -> None:
 def _edit(args: argparse.Namespace) -> None:
     r = op_edit(args.chat, args.message, args.text, args.yes, args.html)
     line = f"#{r['message']} in {named(r, 'chat')}:{notified(r)}\n  was: {r['was']}"
+    if kept := kept_text(r["keeps"]):
+        line += f"\n  keeps: {kept}"
     print(f"DRY RUN — would edit {line}\n  now: {r['html']}\n\nre-run with --yes" if r["dryRun"] else f"edited {line}")
 
 
@@ -351,13 +356,24 @@ def _notify(args: argparse.Namespace) -> None:
     print_lines(op_notify(args.chat, args.level))
 
 
+def print_done(verb: str, lines: list[str], rows: list[dict]) -> None:
+    """What a write on several chats did, one line for each row; a CotillaError when one failed."""
+    failed = [x for x in rows if x.get("error")]
+    done = [
+        f"not {verb} {y}: {x['error']}" if x.get("error") else f"{verb} {y}" for x, y in zip(rows, lines, strict=True)
+    ]
+    print_lines(done)
+    if failed:
+        raise CotillaError(f"{len(failed)} of {len(rows)} failed")
+
+
 def _show_channel(args: argparse.Namespace) -> None:
     r = op_show_channel(args.chat, args.yes)
     lines = [f"{x['team']} / {x['channel']}  {x['id']}" for x in r["channels"]]
     if r["dryRun"]:
         print_lines(["DRY RUN — would join and show:", *(f"  {x}" for x in lines), "", "re-run with --yes"])
     else:
-        print_lines([f"shown {x}" for x in lines])
+        print_done("shown", lines, r["channels"])
 
 
 def left_line(x: dict) -> str:
@@ -372,7 +388,7 @@ def _leave(args: argparse.Namespace) -> None:
     if r["dryRun"]:
         print_lines(["DRY RUN — would leave:", *(f"  {x}" for x in lines), "", "re-run with --yes"])
     else:
-        print_lines([f"left {x}" for x in lines])
+        print_done("left", lines, r["left"])
 
 
 def _call_login(_args: argparse.Namespace) -> None:

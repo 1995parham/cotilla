@@ -50,9 +50,11 @@ from cotilla.ops import (
     op_waiting,
     op_whoami,
 )
+from cotilla.text import kept_text
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver import Context, MCPServer
+    from mcp.types import InputRequiredResult
 
 INSTRUCTIONS = """\
 These tools act on the user's own Microsoft Teams account: what they send appears as the user.
@@ -115,14 +117,24 @@ def _surface[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
     return tool
 
 
-def _surface_async[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
-    """`_surface` for a tool that is a coroutine."""
+class _AskFirst(Exception):  # noqa: N818 - not an error: the tool call ends with a question
+    """The result that asks the user; the client repeats the call with their answer."""
+
+    def __init__(self, result: "InputRequiredResult") -> None:
+        super().__init__("the user has to answer first")
+        self.result = result
+
+
+def _surface_async[**P, R](fn: Callable[P, Awaitable[R]]) -> "Callable[P, Awaitable[R | InputRequiredResult]]":
+    """`_surface` for a tool that is a coroutine and may have to ask the user first."""
     from mcp.server.mcpserver.exceptions import ToolError  # noqa: PLC0415 - imported only when the server runs
 
     @functools.wraps(fn)
-    async def tool(*args: P.args, **kwargs: P.kwargs) -> R:
+    async def tool(*args: P.args, **kwargs: P.kwargs) -> "R | InputRequiredResult":
         try:
             return await fn(*args, **kwargs)
+        except _AskFirst as ask:
+            return ask.result
         except CotillaError as e:
             raise ToolError(str(e)) from e
 
@@ -137,14 +149,34 @@ async def _off_loop[R](fn: Callable[..., R], *args: Any, **kwargs: Any) -> R:
 
 
 def _can_elicit(ctx: "Context") -> bool:
-    """Whether the client can show the user a form now: it declares form elicitation and can be asked mid-call.
+    """Whether the client can show the user a form: it declares form elicitation.
 
     An empty elicitation capability means form mode; one that names only `url` cannot show a form.
     """
     caps = ctx.client_capabilities
     modes = caps.elicitation if caps else None
-    form = modes is not None and (modes.form is not None or modes.url is None)
-    return form and ctx.session.can_send_request
+    return modes is not None and (modes.form is not None or modes.url is None)
+
+
+def _answer(ctx: "Context", question: str, token: str) -> str:
+    """What the user chose, on a protocol without server requests (2026-07-28 and later).
+
+    There the question is the result of the call, and the client repeats the call with the answer. The
+    state carries the token of the preview they saw, sealed by the SDK: when the target or the content
+    changed since, the answer is for something else and the user is asked again.
+    """
+    from mcp.types import (  # noqa: PLC0415 - imported only when the server runs
+        ElicitRequest,
+        ElicitRequestFormParams,
+        ElicitResult,
+        InputRequiredResult,
+    )
+
+    answer = (ctx.input_responses or {}).get("approve")
+    if isinstance(answer, ElicitResult) and ctx.request_state == token:
+        return answer.action
+    form = ElicitRequestFormParams(message=question, requested_schema={"type": "object", "properties": {}})
+    raise _AskFirst(InputRequiredResult(input_requests={"approve": ElicitRequest(params=form)}, request_state=token))
 
 
 async def _approve(ctx: "Context", question: str, preview: dict, confirm: str | None) -> str:
@@ -160,9 +192,12 @@ async def _approve(ctx: "Context", question: str, preview: dict, confirm: str | 
         """Nothing to fill in: the user accepts or declines."""
 
     if _can_elicit(ctx):
-        result = await ctx.elicit(question, Approval)
-        if result.action != "accept":
-            raise CotillaError(f"nothing was done: the user chose {result.action}")
+        if ctx.session.can_send_request:
+            action = (await ctx.elicit(question, Approval)).action
+        else:
+            action = _answer(ctx, question, preview["confirm"])
+        if action != "accept":
+            raise CotillaError(f"nothing was done: the user chose {action}")
         return preview["confirm"]
     if not confirm:
         raise CotillaError(
@@ -520,7 +555,7 @@ def _add_writes(server: "MCPServer") -> None:
         r = await _off_loop(op_broadcast, group, text, False, subject)
         if not yes:
             return r
-        targets = "".join(f"\n  {x['ref']}  {x['id'] or '(not found)'}" for x in r["targets"])
+        targets = "".join(f"\n  {x['ref']}  {x['id'] or '(not found)'}" for x in r["targets"] if "sameAs" not in x)
         question = f"Send this as you to every chat of the group {group}?{targets}{_notified(r)}\n\n{text}"
         token = await _approve(ctx, question, r, confirm)
         return await _off_loop(op_broadcast, group, text, True, subject, confirm=token)
@@ -560,11 +595,7 @@ def _add_membership(server: "MCPServer") -> None:
         r = await _off_loop(op_leave, chats, False)
         if not yes:
             return r
-        names = "".join(
-            f"\n  {x['kind']} {_shown(x['title'], x['id'])}"
-            + (f": {', '.join(x['channels'])}" if x.get("channels") else "")
-            for x in r["left"]
-        )
+        names = "".join(f"\n  {_left(x)}" for x in r["left"])
         token = await _approve(ctx, f"Leave these?{names}", r, confirm)
         return await _off_loop(op_leave, chats, True, confirm=token)
 
@@ -612,7 +643,8 @@ def _add_changes(server: "MCPServer") -> None:
     async def edit(
         chat: str, message: str, text: str, ctx: Context, yes: bool = False, confirm: str | None = None
     ) -> dict:
-        """Replace the text of one of the user's own messages (id from history) with markdown.
+        """Replace the text of one of the user's own messages (id from history) with markdown; its quoted
+        message, images and files stay (`keeps`).
         Everyone in the chat sees the change: a dry run unless yes is true; show the old
         and the new text, and pass the preview's `confirm` back with yes once the user agrees."""
         r = await _off_loop(op_edit, chat, message, text, False)
@@ -620,6 +652,7 @@ def _add_changes(server: "MCPServer") -> None:
             return r
         question = (
             f"Edit your message in {_shown(r['title'], r['chat'])}?{_notified(r)}\n\nWas: {r['was']}\n\nNow: {text}"
+            + (f"\n\nIt keeps {kept}." if (kept := kept_text(r["keeps"])) else "")
         )
         token = await _approve(ctx, question, r, confirm)
         return await _off_loop(op_edit, chat, message, text, True, confirm=token)

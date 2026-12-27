@@ -216,6 +216,20 @@ def test_markdown_keeps_code_spans_and_fences():
     assert "&amp;lt;" not in out
 
 
+@pytest.mark.parametrize("md", ["so:\n\n    List<String> x", "a `List<String>\nx` b", "- a\n\n        List<String> x"])
+def test_markdown_escapes_code_once(md):
+    out = text.body_html(md)
+    assert "List&lt;String&gt;" in out
+    assert "&amp;" not in out
+
+
+def test_markdown_takes_no_html_block_or_script_link():
+    out = text.body_html("<div>\n<script>x</script>\n</div>\n\n<javascript:alert(1)>")
+    assert "<div" not in out
+    assert "<script" not in out
+    assert "&lt;javascript:alert(1)&gt;" in out
+
+
 def test_markdown_keeps_autolinks():
     assert '<a href="https://example.com">https://example.com</a>' in text.body_html("see <https://example.com>")
 

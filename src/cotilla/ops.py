@@ -21,6 +21,7 @@ from cotilla.errors import CotillaError
 from cotilla.text import (
     ams_view,
     before,
+    besides_text,
     body_html,
     call_info,
     call_names,
@@ -65,7 +66,7 @@ NOTIFY = {
 }
 MAX_IMAGE = 10 * 2**20  # bytes: a larger image is refused before it is read
 MAX_FILE = 100 * 2**20  # bytes: a larger file is refused before it is read
-IMAGE_HEAD = 2**20  # what a dry run reads of an image or a file to learn its type and size
+IMAGE_HEAD = 2**20  # what a dry run keeps of an image or a file to learn its type and size
 HISTORY_SCAN, HISTORY_FLOOR = 10, 1000  # history reads at most this many raw messages per one it keeps
 SEARCH_DEPTH = 1000  # search reads at most this many of each chat's newest messages
 SEARCH_PER_CHAT = 5  # the least number of hits search keeps from one chat
@@ -76,8 +77,8 @@ def load_local(
 ) -> tuple[bytes, str]:
     """The bytes of a local file (only its first IMAGE_HEAD bytes when not `whole`), and its print.
 
-    The print, the file's size and a hash of its head, is the same whether the file was read whole
-    or not, so a dry run and its confirmed call agree on it.
+    The print is the file's size and a hash of all of it, also when only the head is returned, so a
+    confirmed call is refused when any byte changed since its dry run.
 
     The file is checked before it is read: it must be a regular, non-empty file of at most `limit`
     bytes, and an OSError becomes a CotillaError that does not say why. With `root`, the file must
@@ -100,11 +101,15 @@ def load_local(
             raise CotillaError(f"{path} is empty")
         with p.open("rb") as f:
             data = f.read(limit + 1 if whole else IMAGE_HEAD)
+            size, digest = len(data), hashlib.sha256(data)
+            while size <= limit and (more := f.read(IMAGE_HEAD)):  # what a dry run hashes and lets go
+                size += len(more)
+                digest.update(more)
     except OSError:
         raise CotillaError(f"cannot read the {what} {path}") from None
-    if len(data) > limit:
+    if size > limit:  # it grew since stat
         raise CotillaError(f"{path} is over {limit // 2**20} MB")
-    return data, f"{st.st_size}:{hashlib.sha256(data[:IMAGE_HEAD]).hexdigest()}"
+    return data, f"{size}:{digest.hexdigest()}"
 
 
 def load_image(path: str, whole: bool = True, root: Path | None = None) -> tuple[bytes, str]:
@@ -973,8 +978,13 @@ MESSAGE_DEPTH = 500  # how far back a message is looked for when it cannot be fe
 
 
 def find_message(t: Teams, conv: str, message: str, depth: int = MESSAGE_DEPTH) -> dict:
-    """One message of `conv` as a row: fetched by its id with COTILLA_EXPERIMENTAL, else (or when that
-    fails) found among the last `depth` messages."""
+    """One message of `conv` as a row; see `find_raw`."""
+    return simplify_msg(find_raw(t, conv, message, depth), t.sk.get("me"), conv)
+
+
+def find_raw(t: Teams, conv: str, message: str, depth: int = MESSAGE_DEPTH) -> dict:
+    """One message of `conv` as the chat service gives it: fetched by its id with COTILLA_EXPERIMENTAL,
+    else (or when that fails) found among the last `depth` messages."""
     me = t.sk.get("me")
     if config.EXPERIMENTAL:
         try:
@@ -983,11 +993,11 @@ def find_message(t: Teams, conv: str, message: str, depth: int = MESSAGE_DEPTH) 
             pass  # the route is unproven: fall back to the scan
         else:
             remember([raw], me)
-            return simplify_msg(raw, me, conv)
+            return raw
     for m in islice(t.pages(conv, None), depth):
         if m.get("id") == message:
             remember([m], me)
-            return simplify_msg(m, me, conv)
+            return m
     raise CotillaError(f"no message {message} among the last {depth} of {conv}")
 
 
@@ -1118,14 +1128,16 @@ def op_react(
     return {"dryRun": False, **out}
 
 
-def own_message(t: Teams, cid: str, message: str, verb: str) -> dict:
-    """One of the user's own messages in `cid`, which they may edit or delete; else a CotillaError."""
-    m = find_message(t, cid, message)
+def own_message(t: Teams, cid: str, message: str, verb: str) -> tuple[dict, dict]:
+    """One of the user's own messages in `cid`, which they may edit or delete, as a row and as the
+    chat service gives it; else a CotillaError."""
+    raw = find_raw(t, cid, message)
+    m = simplify_msg(raw, t.sk.get("me"), cid)
     if not m["mine"]:
         raise CotillaError(f"message {message} is from {m['from']}: you can {verb} only your own messages")
     if m["deleted"]:
         raise CotillaError(f"message {message} is already deleted")
-    return m
+    return m, raw
 
 
 def op_edit(
@@ -1133,21 +1145,26 @@ def op_edit(
 ) -> dict:
     """Replace the text of one of the user's own messages with markdown (or `raw_html`).
 
+    Only the text changes. An edit sends the whole message again, so the quoted message, the inline
+    images, the files and the subject it had go out with the new text, and `keeps` names them.
     Everyone in the chat sees the change: a dry run unless yes; see op_send.
     """
     t = Teams()
     x = target_of(t, chat)
     cid = x["id"]
-    m = own_message(t, cid, message, "edit")
+    m, raw = own_message(t, cid, message, "edit")
     mentions = resolve_mentions(t, text, cid, raw_html)
-    content = body_html(text, raw_html, mentions or None)
+    kept = besides_text(raw)
+    content = kept.quote + body_html(text, raw_html, mentions or None) + "".join(kept.images)
+    props = kept.props | mention_props(mentions)
     out = {"chat": cid, "title": x["title"], "kind": x["kind"], "message": message, "was": (m["text"] or "")[:300]}
     out["mentions"] = mentions
-    token = confirm_token("edit", cid, message, content, *(x["mri"] for x in mentions))
+    out["keeps"] = {"quote": bool(kept.quote), "images": len(kept.images), "files": m["files"]}
+    token = confirm_token("edit", cid, message, content, json.dumps(props, sort_keys=True))
     if not yes:
         return {"dryRun": True, **out, "html": content, "confirm": token}
     check_confirm(confirm, token)
-    t.edit(cid, message, content, mention_props(mentions) or None)
+    t.edit(cid, message, content, props or None)
     return {"dryRun": False, **out}
 
 
@@ -1159,7 +1176,7 @@ def op_delete(chat: str, message: str, yes: bool = False, confirm: str | None = 
     t = Teams()
     x = target_of(t, chat)
     cid = x["id"]
-    m = own_message(t, cid, message, "delete")
+    m, _ = own_message(t, cid, message, "delete")
     out = {"chat": cid, "title": x["title"], "kind": x["kind"], "message": message, "text": (m["text"] or "")[:300]}
     token = confirm_token("delete", cid, message)
     if not yes:
@@ -1289,6 +1306,8 @@ def op_broadcast(
 ) -> dict:
     """Send one message to every chat and channel of a group. One failure does not stop the others.
 
+    A chat the group names twice, by its title and by its id for example, gets the message once: the
+    second reference carries `sameAs`, the first one.
     A dry run unless yes; its `confirm` token covers the group, the text, the subject and every target.
     """
     groups = load_groups()
@@ -1298,11 +1317,15 @@ def op_broadcast(
     mentions = resolve_mentions(t, text, None, raw_html)  # by the name cache: one text goes to every chat
     content = body_html(text, raw_html, mentions or None)
     targets: list[dict[str, Any]] = []
+    first: dict[str, str] = {}  # chat id -> the reference that names it first
     for ref in groups[group]:
         try:
-            targets.append({"ref": ref, "id": resolve(t, ref, write=True)})
+            cid = resolve(t, ref, write=True)
         except CotillaError as e:
             targets.append({"ref": ref, "id": None, "error": str(e)})
+            continue
+        targets.append({"ref": ref, "id": cid, **({"sameAs": first[cid]} if cid in first else {})})
+        first.setdefault(cid, ref)
     mris = (m["mri"] for m in mentions)
     token = confirm_token("broadcast", group, subject, content, *(x["id"] for x in targets), *mris)
     if not yes:
@@ -1318,7 +1341,7 @@ def op_broadcast(
     check_confirm(confirm, token)
     props = mention_props(mentions) or None
     for x in targets:
-        if x["id"] is None:
+        if x["id"] is None or "sameAs" in x:
             continue
         try:
             t.send(x["id"], content, subject, props)
@@ -1445,7 +1468,8 @@ def op_show_channel(chats: list[str], yes: bool = False, confirm: str | None = N
     """Join a standard channel that the team list hides, the way the client's 'Show' does.
 
     Joining changes the channel's member list, which its other members see: a dry run unless yes;
-    see op_send. Each chat must be a channel of one of the user's teams.
+    see op_send. Each chat must be a channel of one of the user's teams. One failure does not stop
+    the others: that channel's row carries its `error`.
     """
     t = Teams()
     index = t.channels()
@@ -1461,14 +1485,17 @@ def op_show_channel(chats: list[str], yes: bool = False, confirm: str | None = N
         return {"dryRun": True, "channels": shown, "confirm": token}
     check_confirm(confirm, token)
     for x in shown:
-        t.call(
-            "PUT",
-            f"/v1/threads/{quote(x['id'], safe='')}/members/{t.sk['me']}",
-            json={"role": "User", "interest": "Interested"},
-        )
-        t.set_property(
-            x["id"], "favorite", "true", {"requirePermanentJoinedState": "true"}, {"x-ms-favorite-mode": "manual"}
-        )
+        try:
+            t.call(
+                "PUT",
+                f"/v1/threads/{quote(x['id'], safe='')}/members/{t.sk['me']}",
+                json={"role": "User", "interest": "Interested"},
+            )
+            t.set_property(
+                x["id"], "favorite", "true", {"requirePermanentJoinedState": "true"}, {"x-ms-favorite-mode": "manual"}
+            )
+        except CotillaError as e:
+            x["error"] = str(e)
     return {"dryRun": False, "channels": shown}
 
 
@@ -1494,7 +1521,8 @@ def op_leave(chats: list[str], yes: bool = False, confirm: str | None = None) ->
     A channel names its team: Teams cannot leave one standard channel, so the user leaves the team
     with all its channels, which the dry run lists. A one-on-one cannot be left. The other members
     see the user go, and a private team or chat takes them back only when someone adds them again:
-    a dry run unless yes; see op_send.
+    a dry run unless yes; see op_send. One failure does not stop the others: that row carries its
+    `error`, so the result always says what was left.
     """
     t = Teams()
     teams: list[dict] | None = None
@@ -1520,5 +1548,8 @@ def op_leave(chats: list[str], yes: bool = False, confirm: str | None = None) ->
         return {"dryRun": True, "left": leaving, "confirm": token}
     check_confirm(confirm, token)
     for x in leaving:
-        t.leave(x["id"])
+        try:
+            t.leave(x["id"])
+        except CotillaError as e:
+            x["error"] = str(e)
     return {"dryRun": False, "left": leaving}

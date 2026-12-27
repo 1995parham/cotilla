@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from conftest import CHAT, ME, RecordingTeams
 
-from cotilla import ops
+from cotilla import ops, text
 from cotilla.errors import CotillaError
 from cotilla.text import message_link, summarise, utc
 
@@ -481,6 +481,22 @@ def test_edit_is_a_dry_run_until_yes(monkeypatch):
     assert fake.calls == []
     ops.op_edit("alerts-prod", "1", "the disk", yes=True, confirm=r["confirm"])
     assert fake.calls == [("edit", PROD, "1", "<p>the disk</p>")]
+
+
+def test_edit_keeps_the_quote_the_images_and_the_files(monkeypatch):
+    quote = text.reply_quote({"id": "7", "fromId": "8:orgid:ada", "from": "Ada", "text": "which disk?"})
+    img = text.img_tag("https://eu-api.asm.skype.com/v1/objects/0-weu-d1/views/imgo", 80, 40, "graph")
+    files = json.dumps([{"fileName": "plan.pdf"}])
+    quoted = [{"messageId": 7, "sender": "8:orgid:ada", "time": 7}]
+    props = {"files": files, "qtdMsgs": json.dumps(quoted), "subject": "Disk", "edittime": "1", "emotions": []}
+    msgs = [raw("1", quote + "<p>teh disk</p>" + img, sender=ME, properties=props)]
+    fake = use(monkeypatch, conversations=[conversation(PROD, "alerts-prod")], messages={PROD: msgs})
+    r = ops.op_edit("alerts-prod", "1", "the disk")
+    assert r["keeps"] == {"quote": True, "images": 1, "files": ["plan.pdf"]}
+    assert r["html"] == quote + "<p>the disk</p>" + img
+    ops.op_edit("alerts-prod", "1", "the disk", yes=True, confirm=r["confirm"])
+    kept = {"files": files, "qtdMsgs": quoted, "subject": "Disk"}
+    assert fake.calls == [("edit", PROD, "1", r["html"], kept)]
 
 
 def test_delete_is_a_dry_run_until_yes(monkeypatch):

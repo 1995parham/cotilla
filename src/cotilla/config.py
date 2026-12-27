@@ -126,17 +126,31 @@ def require_experimental(what: str) -> None:
         raise CotillaError(f"{what} is experimental: set COTILLA_EXPERIMENTAL=1 to use it")
 
 
+def read_object(path: Path) -> dict:
+    """The JSON object a file the user edits holds; {} when there is none, a CotillaError when it is damaged.
+
+    Read as empty, a damaged aliases file would be saved over by the next `alias --set`.
+    """
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise CotillaError(f"cannot read {path}: {e}; repair it or move it aside") from None
+    if not isinstance(data, dict):
+        raise CotillaError(f"{path}: expected a JSON object")
+    return data
+
+
 def load_aliases() -> dict:
-    return json.loads(ALIASES.read_text()) if ALIASES.exists() else {}
+    return read_object(ALIASES)
 
 
 def load_groups(path: Path | None = None) -> dict[str, list[str]]:
     """{group: [chat reference, ...]}; a reference is an id, an alias or a title, as for --chat."""
     path = path or GROUPS
-    if not path.exists():
-        return {}
-    data = json.loads(path.read_text())
-    if not isinstance(data, dict) or not all(isinstance(v, list) for v in data.values()):
+    data = read_object(path)
+    if not all(isinstance(v, list) for v in data.values()):
         raise CotillaError(f"{path}: expected an object of group name -> list of chats")
     return data
 

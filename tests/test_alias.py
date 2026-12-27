@@ -7,6 +7,7 @@ import stat
 import pytest
 
 from cotilla import config
+from cotilla.errors import CotillaError
 from cotilla.ops import op_alias
 
 ALERTS = "19:alerts@thread.v2"
@@ -27,6 +28,17 @@ def test_alias_set_unset_roundtrip():
 def test_alias_unset_of_an_unknown_name_is_a_no_op():
     op_alias(set_=("alerts-prod", ALERTS))
     assert op_alias(unset="nobody") == {"alerts-prod": ALERTS}
+
+
+@pytest.mark.parametrize("damaged", ['{"alerts-prod": ', '["alerts-prod"]'])
+@pytest.mark.parametrize(
+    "load", [lambda: op_alias(set_=("x", CHAT)), lambda: config.load_groups(config.ALIASES)], ids=["aliases", "groups"]
+)
+def test_a_damaged_file_is_an_error_that_names_it_and_is_left_alone(damaged, load):
+    config.write_private(config.ALIASES, damaged)
+    with pytest.raises(CotillaError, match=r"aliases\.json"):
+        load()
+    assert config.ALIASES.read_text() == damaged
 
 
 def test_alias_listing_does_not_write():

@@ -58,6 +58,20 @@ def test_body_html_writes_a_span_for_each_mention():
     )
 
 
+@pytest.mark.parametrize("code", ["see:\n\n    @[Bo] <x>", "`a\n@[Bo] <x>`", "```\n@[Bo] <x>\n```"])
+def test_a_mention_in_any_code_stays_code(code):
+    md = f"{code}\n\n@[Ada]"
+    assert text.mention_refs(md) == [("Ada", None)]
+    got = text.body_html(md, mentions=[{"name": "Ada", "mri": ADA}])
+    assert "@[Bo] &lt;x&gt;" in got
+    assert got.count("<span") == 1
+
+
+def test_a_mention_in_an_attribute_stays_text():
+    got = text.body_html("![@[Bo]](https://x.example/a.png) @[Ada]", mentions=[{"name": "Ada", "mri": ADA}])
+    assert 'alt="@[Bo]"' in got
+
+
 def test_body_html_without_mentions_keeps_the_text():
     assert text.body_html("@[Ada]") == "<p>@[Ada]</p>"
 

@@ -56,6 +56,16 @@ def graph_token(monkeypatch) -> list[str]:
     return asked
 
 
+def test_the_print_covers_every_byte(tmp_path):
+    path = tmp_path / "big.bin"
+    path.write_bytes(b"x" * (2 * ops.IMAGE_HEAD) + b"a")
+    head, dry = ops.load_local(str(path), whole=False, limit=ops.MAX_FILE, what="file")
+    assert len(head) == ops.IMAGE_HEAD
+    assert ops.load_local(str(path), limit=ops.MAX_FILE, what="file")[1] == dry
+    path.write_bytes(b"x" * (2 * ops.IMAGE_HEAD) + b"b")
+    assert ops.load_local(str(path), whole=False, limit=ops.MAX_FILE, what="file")[1] != dry
+
+
 # the files property
 
 

@@ -165,13 +165,39 @@ def test_a_client_with_form_elicitation_is_asked(chats, monkeypatch, capability:
     assert chats.calls == [("send", PROD, "<p>hi</p>", None)]
 
 
-@pytest.mark.usefixtures("chats")
-def test_a_client_that_cannot_be_asked_mid_call_falls_back_to_the_token():
+def test_a_client_that_cannot_be_asked_mid_call_gets_the_question_as_the_result(chats):
+    """Protocol 2026-07-28 has no server requests: the client repeats the call with the answer."""
     answers = Answers("accept")
     result = call("send", {"chat": "alerts-prod", "text": "hi", "yes": True}, answers)
+    assert not result.is_error, text(result)
+    assert answers.questions == [f"Send this as you to alerts-prod ({PROD})?\n\nhi"]
+    assert chats.calls == [("send", PROD, "<p>hi</p>", None)]
+
+
+@pytest.mark.parametrize("action", ["decline", "cancel"])
+def test_a_refusal_in_the_repeated_call_sends_nothing(chats, action: Literal["decline", "cancel"]):
+    token = preview({"chat": "alerts-prod", "text": "hi"})["confirm"]
+    arguments = {"chat": "alerts-prod", "text": "hi", "yes": True, "confirm": token}
+    result = call("send", arguments, Answers(action))
     assert result.is_error
-    assert "yes needs `confirm`" in text(result)
-    assert answers.questions == []
+    assert f"the user chose {action}" in text(result)
+    assert chats.calls == []
+
+
+def test_an_answer_to_an_older_preview_asks_again(chats):
+    """The title moved to another chat while the question was open: the answer was for the old one."""
+    moved = "19:moved@thread.v2"
+
+    class Slow(Answers):
+        async def __call__(self, _context: Any, params: Any) -> ElicitResult:
+            chats._conversations = [{"id": moved, "threadProperties": {"topic": "alerts-prod"}}]
+            return await super().__call__(_context, params)
+
+    answers = Slow("accept")
+    result = call("send", {"chat": "alerts-prod", "text": "hi", "yes": True}, answers)
+    assert not result.is_error, text(result)
+    assert [PROD in q for q in answers.questions] == [True, False]
+    assert chats.calls == [("send", moved, "<p>hi</p>", None)]
 
 
 @pytest.mark.parametrize(

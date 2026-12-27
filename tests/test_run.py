@@ -289,6 +289,15 @@ def test_leave(monkeypatch, capsys, dry, shown):
     assert out(monkeypatch, capsys, ["leave", "--chat", "x"], leave=r) == shown
 
 
+def test_leave_says_what_failed_and_exits_with_an_error(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "op_leave", lambda *_a: {"dryRun": False, "left": [{**LEFT[0], "error": "403"}, LEFT[1]]})
+    with pytest.raises(SystemExit) as e:
+        cli.main(["leave", "--chat", "x", "--yes"])
+    assert "1 of 2 failed" in str(e.value)
+    printed = capsys.readouterr().out
+    assert "not left group Lunch (19:a@thread.v2): 403\nleft team Acme" in printed
+
+
 def test_read(monkeypatch, capsys):
     done = {
         "read": ["19:a@thread.v2"],
@@ -391,11 +400,15 @@ def test_read_unread(monkeypatch, capsys):
 
 def test_edit_prints_the_dry_run(monkeypatch, capsys):
     r = {"dryRun": True, "chat": "19:a", "title": "a", "message": "1", "was": "teh", "html": "<p>the</p>"}
+    r["keeps"] = {"quote": True, "images": 2, "files": ["plan.pdf"]}
     text = out(monkeypatch, capsys, ["edit", "--chat", "a", "--message", "1", "--text", "the"], edit=r)
-    assert text == "DRY RUN — would edit #1 in a (19:a):\n  was: teh\n  now: <p>the</p>\n\nre-run with --yes\n"
+    assert text == (
+        "DRY RUN — would edit #1 in a (19:a):\n  was: teh\n  keeps: the quoted message, 2 image(s), plan.pdf\n"
+        "  now: <p>the</p>\n\nre-run with --yes\n"
+    )
     argv = ["edit", "--chat", "a", "--message", "1", "--text", "the"]
     text = out(monkeypatch, capsys, argv, edit=r | {"dryRun": False})
-    assert text == "edited #1 in a (19:a):\n  was: teh\n"
+    assert text == "edited #1 in a (19:a):\n  was: teh\n  keeps: the quoted message, 2 image(s), plan.pdf\n"
 
 
 def test_delete_prints_the_dry_run(monkeypatch, capsys):

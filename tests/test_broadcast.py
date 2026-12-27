@@ -72,6 +72,13 @@ def test_one_failure_does_not_stop_the_others(groups):
     assert "no chat" in by_ref["nobody"]["error"]
 
 
+def test_a_chat_named_twice_gets_the_message_once(groups):
+    config.GROUPS.write_text(json.dumps({"on-call": ["handover", "19:handover@thread.tacv2"]}))
+    r = ops.op_broadcast("on-call", "hi", yes=True)
+    assert groups.sent == [("19:handover@thread.tacv2", None)]
+    assert [x.get("sameAs") for x in r["targets"]] == [None, "handover"]
+
+
 def test_confirm_binds_the_targets(groups):
     token = ops.op_broadcast("on-call", "hi")["confirm"]
     config.GROUPS.write_text(json.dumps({"on-call": ["handover", "19:elsewhere@thread.v2"]}))

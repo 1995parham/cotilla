@@ -5,13 +5,13 @@ Nothing here touches the network or a file, so all of it is tested directly.
 """
 
 import base64
+import contextlib
 import html
 import json
 import re
 import secrets
-from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import markdown
@@ -802,57 +802,57 @@ def reorder(order: list[str], first: list[str]) -> list[str]:
     return quick + [f for f in first if f in order] + rest
 
 
-FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
-CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
-LT = re.compile(r"<(?![a-z][a-z0-9+.-]*:[^\s<>]*>)", re.IGNORECASE)  # every "<" but an autolink's
-
-
-def outside_code(text: str, change: Callable[[str], str]) -> str:
-    """`text` (markdown) with `change` applied to each part outside its code fences and code spans."""
-    out, fence = [], ""
-    for line in text.splitlines(keepends=True):
-        m = FENCE.match(line)
-        if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
-                fence = ""
-            out.append(line)
-        elif m:
-            fence = m.group(1)
-            out.append(line)
-        else:
-            parts, at = [], 0
-            for span in CODE_SPAN.finditer(line):
-                parts += [change(line[at : span.start()]), span.group(0)]
-                at = span.end()
-            out.append("".join([*parts, change(line[at:])]))
-    return "".join(out)
-
-
-def escape_html(text: str) -> str:
-    """Markdown with each "<" outside code written as "&lt;", so `List<String>` stays text, not a tag.
-
-    Code fences and code spans are left alone, since markdown escapes them itself, and so is an
-    autolink such as <https://example.com>.
-    """
-    return outside_code(text, lambda part: LT.sub("&lt;", part))
-
-
 # A mention in markdown: @[Name], or @[Label](<object id or MRI>) for a person named by id. A "@\["
 # is a literal "@[", since markdown reads "\[" as "[".
 MENTION_REF = re.compile(r"(?<!\\)@\[([^\[\]\n]+)\](?:\(([^()\s]+)\))?")
 MENTION_TYPE = "http://schema.skype.com/Mention"
 
 
+# What of rendered markdown is not text: code, and a tag with its attributes.
+NOT_TEXT = re.compile(r"(<code\b[^>]*>.*?</code>|<[^>]+>)", re.DOTALL)
+
+
+def render(text: str) -> str:
+    """Markdown as HTML, with raw HTML shown as text: `List<String>` stays, and a tag is not one."""
+    md = markdown.Markdown(extensions=["fenced_code", "tables", "nl2br"])
+    md.preprocessors.deregister("html_block")
+    for name in ("html", "automail"):
+        md.inlinePatterns.deregister(name)
+    return md.convert(text)
+
+
+def render_mentions(text: str) -> tuple[list[str], list[re.Match[str]]]:
+    """`text` (markdown) as HTML cut at each mention outside code, and those mentions, in order.
+
+    markdown itself says what is code: each @[...] goes through it as a word nobody writes, and one
+    that comes out inside code (a span, a fence or an indented block) is put back as it was.
+    """
+    nonce = secrets.token_hex(6)
+    refs: list[re.Match[str]] = []
+
+    def mark(m: re.Match[str]) -> str:
+        refs.append(m)
+        return f"cotillamention{nonce}n{len(refs) - 1}x"
+
+    out = render(MENTION_REF.sub(mark, text))
+    word = re.compile(f"cotillamention{nonce}n(\\d+)x")
+    pieces, found = [""], []
+    for i, part in enumerate(NOT_TEXT.split(out)):
+        if i % 2:
+            pieces[-1] += word.sub(lambda m: html.escape(refs[int(m.group(1))].group(0)), part)
+            continue
+        for k, bit in enumerate(word.split(part)):
+            if k % 2:
+                found.append(refs[int(bit)])
+                pieces.append("")
+            else:
+                pieces[-1] += bit
+    return pieces, found
+
+
 def mention_refs(text: str) -> list[tuple[str, str | None]]:
     """(label, object id or MRI, or None) of each mention of `text` (markdown) outside code, in order."""
-    found: list[tuple[str, str | None]] = []
-
-    def collect(part: str) -> str:
-        found.extend((m.group(1).strip(), m.group(2)) for m in MENTION_REF.finditer(part))
-        return part
-
-    outside_code(text, collect)
-    return found
+    return [(m.group(1).strip(), m.group(2)) for m in render_mentions(text)[1]]
 
 
 def mentions_property(mentions: list[dict]) -> str:
@@ -872,21 +872,15 @@ def body_html(text: str, raw_html: bool = False, mentions: list[dict] | None = N
     """
     if raw_html:
         return text
-    marks: list[str] = []
-    if mentions is not None:
-        nonce = secrets.token_hex(6)
-
-        def mark(_m: re.Match) -> str:
-            marks.append(f"cotillamention{nonce}n{len(marks)}x")
-            return marks[-1]
-
-        text = outside_code(text, lambda part: MENTION_REF.sub(mark, part))
-        if len(marks) != len(mentions):
-            raise CotillaError(f"the text has {len(marks)} mention(s), but {len(mentions)} were resolved")
-    out = markdown.markdown(escape_html(text), extensions=["fenced_code", "tables", "nl2br"])
-    for i, (token, x) in enumerate(zip(marks, mentions or [], strict=True)):
-        span = f'<span itemtype="{MENTION_TYPE}" itemscope="" itemid="{i}">{html.escape(x["name"], quote=False)}</span>'
-        out = out.replace(token, span, 1)
+    if mentions is None:
+        return render(text)
+    pieces, found = render_mentions(text)
+    if len(found) != len(mentions):
+        raise CotillaError(f"the text has {len(found)} mention(s), but {len(mentions)} were resolved")
+    out = pieces[0]
+    for i, (x, after) in enumerate(zip(mentions, pieces[1:], strict=True)):
+        name = html.escape(x["name"], quote=False)
+        out += f'<span itemtype="{MENTION_TYPE}" itemscope="" itemid="{i}">{name}</span>{after}'
     return out
 
 
@@ -913,6 +907,38 @@ def quoted_property(message: dict) -> list[dict]:
     at = instant(message["created"])
     ms = int(at.timestamp() * 1000) if at else int(message["id"])
     return [{"messageId": int(message["id"]), "sender": message["fromId"], "time": ms}]
+
+
+class Kept(NamedTuple):
+    """What a message holds besides its text; see `besides_text`."""
+
+    quote: str
+    images: list[str]
+    props: dict[str, Any]
+
+
+def besides_text(raw: dict) -> Kept:
+    """The quoted reply, the inline images and the properties that an edit of `raw` must send again.
+
+    The images follow the text, as `op_send` writes them; `qtdMsgs` comes back as JSON text or as a
+    list, and goes out as a list.
+    """
+    content = raw.get("content") or ""
+    quoted = REPLY.search(content)
+    images = [f"<p>{tag}</p>" for tag in IMG.findall(REPLY.sub("", content)) if ams_images(tag)]
+    had = raw.get("properties") or {}
+    props = {k: had[k] for k in ("importance", "subject", "files", "qtdMsgs") if had.get(k)}
+    if isinstance(props.get("qtdMsgs"), str):
+        with contextlib.suppress(ValueError):
+            props["qtdMsgs"] = json.loads(props["qtdMsgs"])
+    return Kept(quoted.group(0) + "\n" if quoted else "", images, props)
+
+
+def kept_text(keeps: dict) -> str:
+    """What `op_edit` says an edited message keeps besides its text, in words; "" for nothing."""
+    parts = ["the quoted message"] if keeps["quote"] else []
+    parts += [f"{keeps['images']} image(s)"] if keeps["images"] else []
+    return ", ".join([*parts, *filter(None, keeps["files"])])
 
 
 def thread_id(conv: str, thread: str | None) -> str:

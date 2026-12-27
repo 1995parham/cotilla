@@ -7,6 +7,19 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 ### Added
 
 - `rename`, which sets the name of a group or meeting chat; a dry run until `--yes`, and an MCP tool approved like every write.
+- The server also asks you before a write when the MCP client speaks the protocol of 2026-07-28. It fell back to the `confirm` token there.
+
+### Changed
+
+- `edit` changes only the text: the quoted message, the inline images, the files and the subject stay, and the dry run names them (`keeps`). They were dropped without a word before.
+- `broadcast` sends once to a chat that a group names twice, and says so.
+- `leave` and `show-channel` go on when one chat fails and report each one, so you always see what was left or joined.
+
+### Fixed
+
+- The `confirm` token covers every byte of an image or a file, not only its size and its first megabyte.
+- `<` in an indented code block or in a code span over two lines arrives as `<`, not as `&lt;`, and an `@[Name]` there stays code and notifies nobody.
+- A damaged `aliases.json` or `groups.json` stops with an error that names the file, not with a traceback.
 
 ## [0.1.0] - 2026-12-25
 
