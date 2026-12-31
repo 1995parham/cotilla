@@ -534,6 +534,19 @@ def test_keychain_refusal_is_a_readable_error(monkeypatch):
 
 
 @pytest.mark.usefixtures("keychain")
+def test_keychain_failure_is_not_called_a_refusal(monkeypatch):
+    def broken(*_):
+        error = KeychainRefusedError()
+        error.exit_status = -67701
+        raise error
+
+    monkeypatch.setattr(FakeKeychain, "load", broken)
+    with pytest.raises(CotillaError, match=r"the Keychain failed \(status -67701") as failed:
+        auth._app()
+    assert "refused" not in str(failed.value)
+
+
+@pytest.mark.usefixtures("keychain")
 def test_keychain_keeps_the_skype_token_out_of_the_file(monkeypatch):
     data = {"tokens": {"skypeToken": "fresh", "expiresIn": 3600}, "_claims": {}}
     asked: list[int] = []

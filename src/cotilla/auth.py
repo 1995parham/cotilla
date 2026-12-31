@@ -30,6 +30,8 @@ CSA_SCOPE = "https://chatsvcagg.teams.microsoft.com/.default"
 UIS_SCOPE = "https://uis.teams.microsoft.com/.default"
 AUTHZ = "https://teams.microsoft.com/api/authsvc/v1.0/authz"
 SECURITY_NOT_FOUND = 44  # the exit status of `security` when there is no such item
+# the user denied it, a wrong password, no session to ask in
+KEYCHAIN_REFUSED = frozenset({-128, -25293, -25308})
 
 
 # One lock for the caches: the MCP server runs each tool call in a worker thread, so two calls can
@@ -56,24 +58,27 @@ def _keychain(account: str):
     """The Keychain item `account` of cotilla; macOS only."""
     if sys.platform != "darwin":
         raise CotillaError("COTILLA_KEYCHAIN needs the macOS Keychain; unset it to keep the login in COTILLA_TOKEN")
-    from msal_extensions import KeychainPersistence  # noqa: PLC0415 - it loads the Security framework
+    from cotilla.keychain import Item  # noqa: PLC0415 - it loads the Security framework
 
     signal = config.STATE / f"keychain-{account}.signal"
     signal.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return KeychainPersistence(str(signal), service_name=config.KEYCHAIN_SERVICE, account_name=account)
+    return Item(signal, config.KEYCHAIN_SERVICE, account)
 
 
 @contextmanager
 def _keychain_errors(account: str) -> Generator[None]:
-    """Raise a Keychain that refuses (access denied, locked, no session) as a CotillaError with its status."""
+    """Raise a Keychain error as a CotillaError with its status; only a refusal says that access was refused."""
     try:
         yield
     except OSError as e:
         status = getattr(e, "exit_status", None) or e
-        raise CotillaError(
-            f"Keychain {config.KEYCHAIN_SERVICE}/{account}: macOS refused access (status {status}); "
-            "unlock the login keychain and allow the access"
-        ) from e
+        why = (
+            f"macOS refused access (status {status}); unlock the login keychain and allow the access"
+            if status in KEYCHAIN_REFUSED
+            else f"the Keychain failed (status {status}; `security error {status}` explains it); "
+            "restart cotilla or its MCP server"
+        )
+        raise CotillaError(f"Keychain {config.KEYCHAIN_SERVICE}/{account}: {why}") from e
 
 
 def _where() -> str:

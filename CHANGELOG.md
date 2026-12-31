@@ -4,6 +4,12 @@ All notable changes to cotilla are written down here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Fixed
+
+- With `COTILLA_KEYCHAIN=1`, a running MCP server no longer loses its login (status -67701, until a restart) after another cotilla process saves the same login. The cause is [a leak in msal-extensions](https://github.com/AzureAD/microsoft-authentication-extensions-for-python/issues/152), which cotilla now avoids.
+- Two processes that save the same login at once wait for each other; macOS refused one of them.
+- A Keychain error that is not a refusal no longer says that macOS refused the access.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
