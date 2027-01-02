@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 562" role="img" aria-label="An agent lists who waits for an answer, shows a dry run of the reply to Ada, and sends it after the user says yes.">
+<rect width="1180" height="562" rx="28" fill="#2E3D63"/><rect x="24" y="24" width="1132" height="514" rx="16" fill="#1A2338"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="19">
+<text x="64" y="86" fill="#F2CC8F" font-weight="700">You</text><text x="150" y="86" fill="#F4F1EC">Did I forget to answer anyone?</text>
+<circle cx="158" cy="127" r="6" fill="#8FB8FF"/><text x="176" y="134"><tspan fill="#8FB8FF" font-weight="700">waiting</tspan><tspan fill="#A3AFCB" dx="12">days: 3</tspan></text>
+<path d="M158 138v16q0 7 7 7h6" fill="none" stroke="#A3AFCB" stroke-width="2"/><text x="180" y="168" fill="#F4F1EC">Ada Lovelace: Is the release plan ready?</text>
+<text x="64" y="216" fill="#81D4B0" font-weight="700">Agent</text><text x="150" y="216" fill="#F4F1EC">Ada asked if the release plan is ready. What should I tell her?</text>
+<text x="64" y="250" fill="#F2CC8F" font-weight="700">You</text><text x="150" y="250" fill="#F4F1EC">Yes, and I will share it at 15:00.</text>
+<circle cx="158" cy="291" r="6" fill="#8FB8FF"/><text x="176" y="298"><tspan fill="#8FB8FF" font-weight="700">send</tspan><tspan fill="#A3AFCB" dx="12">chat: "Ada Lovelace", text: "Yes! I will share it at 15:00."</tspan></text>
+<path d="M158 302v16q0 7 7 7h6" fill="none" stroke="#A3AFCB" stroke-width="2"/><text x="180" y="332" fill="#F4977F" font-weight="700">Dry run: nothing sent. The chat is Ada Lovelace, one-on-one.</text>
+<text x="64" y="380" fill="#81D4B0" font-weight="700">Agent</text><text x="150" y="380" fill="#F4F1EC">Shall I send Ada "Yes! I will share it at 15:00."?</text>
+<text x="64" y="414" fill="#F2CC8F" font-weight="700">You</text><text x="150" y="414" fill="#F4F1EC">Yes</text>
+<circle cx="158" cy="455" r="6" fill="#8FB8FF"/><text x="176" y="462"><tspan fill="#8FB8FF" font-weight="700">send</tspan><tspan fill="#A3AFCB" dx="12">chat: "Ada Lovelace", text: "Yes! I will share it at 15:00.", yes: true</tspan></text>
+<path d="M158 466v16q0 7 7 7h6" fill="none" stroke="#A3AFCB" stroke-width="2"/><text x="180" y="496" fill="#81D4B0" font-weight="700">Sent</text>
+</g>
+</svg>
